@@ -1,0 +1,53 @@
+#chat {
+  --pencil: var(--frame-accent);
+  --paper: var(--frame-accent-2);
+  --ink: color-mix(in srgb, var(--frame-accent-2-ink) 72%, var(--pencil));
+  --rule: color-mix(in srgb, var(--pencil) 27%, var(--paper));
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding-block: 3px; background: transparent;
+  color: var(--ink); font: var(--font-size)/1.2 Neucha, cursive;
+}
+.sheet {
+  min-width: 0; min-height: 0;
+  display: grid; grid-template: "strip title" auto "strip notes" minmax(0, 1fr) "foot foot" 5px / 14px minmax(0, 1fr);
+  filter: drop-shadow(1px 2px 1px #23201c40);
+}
+#chat[data-option-side="right"] .sheet { grid-template-columns: minmax(0, 1fr) 14px; grid-template-areas: "title strip" "notes strip" "foot foot"; }
+.binding-strip { grid-area: strip; position: relative; background: var(--paper); border-inline-end: 1px solid var(--rule); }
+#chat[data-option-side="right"] .binding-strip { border-inline-start: 1px solid var(--rule); border-inline-end: 0; }
+.punches {
+  position: absolute; inset: 3px 1px;
+  background: radial-gradient(circle at center, #403a35 0 2px, #a69b83 2px 3px, transparent 3.5px) center top / 10px 24px repeat-y;
+}
+.heading {
+  grid-area: title; min-width: 0; display: flex; align-items: center; justify-content: space-between;
+  gap: 7px; padding: 6px 9px 3px; background: var(--paper); border-bottom: 3px double var(--rule);
+}
+.heading strong { font: 400 1.28em/1.12 Neucha, cursive; }
+.pencil {
+  position: relative; flex: 0 0 32px; height: 6px; margin-inline: 5px 1px; border-radius: 0 2px 2px 0;
+  background: linear-gradient(90deg, transparent 72%, #aaa39a 72% 83%, #c47e73 83%), linear-gradient(to bottom, var(--pencil) 46%, color-mix(in srgb, var(--pencil), black 27%) 46%);
+  transform: rotate(-12deg);
+}
+.pencil::before {
+  content: ""; position: absolute; right: 100%; width: 7px; height: 100%;
+  background: linear-gradient(90deg, #393937 35%, #c4a87c 35%); clip-path: polygon(0 50%, 100% 0, 100% 100%);
+}
+.notes { grid-area: notes; background: repeating-linear-gradient(to top, var(--rule) 0 1px, transparent 1px 1.42em), var(--paper); }
+.paper-edge {
+  grid-area: foot; background: linear-gradient(135deg, var(--paper) 50%, transparent 50%) 0 0 / 8px 5px repeat-x;
+}
+#chat[data-clear-canvas="true"] .notes, #chat[data-clear-canvas="true"] .binding-strip { background: transparent; }
+.note { padding: .23em .38em .3em; background: var(--paper); border-bottom: 1px solid var(--rule); }
+.note header { display: flex; flex-wrap: wrap; align-items: baseline; column-gap: .22em; padding-bottom: .07em; }
+.note b {
+  font-weight: 400; color: var(--ink); text-decoration: underline solid var(--pencil);
+  text-decoration-thickness: 1.5px; text-underline-offset: .13em; text-decoration-skip-ink: none;
+}
+.note time { margin-inline-start: auto; font: .63em/1.2 Jost, sans-serif; }
+.note [data-slot="event"] { display: block; font: 650 .76em/1.25 Jost, sans-serif; }
+.note small { display: block; margin: .15em 0; padding-inline-start: .4em; border-inline-start: 2px solid var(--rule); font-size: .82em; }
+.mention { color: inherit; font-weight: 400; text-decoration: underline dotted var(--pencil); text-underline-offset: .1em; }
+.mention.to-host {
+  color: var(--ink); background: color-mix(in srgb, var(--pencil) 10%, var(--paper)); font-weight: 400;
+  text-decoration: underline double var(--pencil); text-underline-offset: .13em; text-decoration-skip-ink: none;
+}

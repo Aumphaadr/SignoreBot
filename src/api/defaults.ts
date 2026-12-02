@@ -20,17 +20,17 @@ export const defaultMedia = (): MediaResponse => ({
   text: { enabled: false, content: "", position: "overlay", animation: "none", animationAmplitude: 1, font: {} },
 });
 
-export const defaultResponse = (): Response => ({ chat: { enabled: false, components: [] }, media: defaultMedia() });
+export const defaultResponse = (): Response => ({ chat: { enabled: false, components: [], delivery: "message", announcementColor: "primary" }, media: defaultMedia() });
 
 export const defaultCommand = (): Command => ({
   id: newId("cmd"),
+  createdAt: "",
   enabled: true,
   name: "",
   aliases: [],
   permissions: [],
   cooldownSec: 0,
   cooldownUserSec: 0,
-  reply: false,
   response: defaultResponse(),
 });
 

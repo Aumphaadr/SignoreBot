@@ -1,0 +1,12 @@
+#chat { color: #e6f4f4; font: 450 var(--font-size)/1.32 Jost, sans-serif; }
+#log { padding: .35em .8em; background: rgb(9 26 33 / 93%); }
+#chat[data-clear-canvas="true"] #log { background: transparent; text-shadow: 0 1px 3px #101820, 0 0 5px #101820; }
+.record { display: grid; grid-template-columns: auto 1fr; gap: .65em; padding: .3em 0; }
+.record + .record { border-top: 1px solid rgb(190 224 220 / 22%); }
+#chat[data-time="false"] .record { grid-template-columns: 1fr; }
+.stamp { font: 500 .75em/1.76 "Source Code Pro", monospace; color: #a4d8c8; font-variant-numeric: tabular-nums; }
+.body { min-width: 0; }
+.author { color: var(--nick-light); margin-inline-end: .2em; }
+.event { display: block; color: #a4ebca; font-size: .77em; letter-spacing: .04em; }
+.quote { display: block; color: #b0c9cd; }
+@media (max-width: 360px) { .record { gap: .34em; } #log { padding-inline: .5em; } }

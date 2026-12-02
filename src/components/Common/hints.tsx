@@ -42,10 +42,11 @@ function mediaWhat(r: Response): ReactNode {
 
 export function hintReaction(s: Subject, r: Response): ReactNode {
   const c = r.chat.enabled, m = r.media.enabled;
-  const what: ReactNode = c && m ? <>текст в чат и {mediaWhat(r)}</> : c ? "текст в чат" : m ? mediaWhat(r) : null;
+  const text = r.chat.delivery === "announcement" ? "объявление в чат" : r.chat.delivery === "reply" ? "реплай в чат" : "текст в чат";
+  const what: ReactNode = c && m ? <>{text} и {mediaWhat(r)}</> : c ? text : m ? mediaWhat(r) : null;
   const lead: ReactNode = s.kind === "event" ? <>на {subj(s, true)} бот</> : s.kind === "reward" ? <>за {subj(s, true)} бот</> : subj(s);
   if (!what) return <>{lead} пока ничего не делает — реакция не настроена</>;
-  return <>{lead} отправляет {what}</>;
+  return <>{lead} отправляет {what}{c && r.chat.delivery === "reply" && ". Если исходная реплика недоступна, бот напишет в общий чат."}</>;
 }
 
 export function hintStatus(s: Subject, enabled: boolean): ReactNode {
@@ -93,10 +94,6 @@ export function hintCooldown(name: string, sec: number, userSec = 0): ReactNode 
   const all = sec > 0 ? <>не чаще раза в {formatInterval(sec)} для всех</> : null;
   const per = userSec > 0 ? <>не чаще раза в {formatInterval(userSec)} для одного зрителя</> : null;
   return <>команда <Em>!{name}</Em> срабатывает {all}{all && per ? " и " : ""}{per} — лишние вызовы в это время игнорируются</>;
-}
-
-export function hintReply(name: string): ReactNode {
-  return <>ответ на <Em>!{name}</Em> уходит реплаем на сообщение зрителя — в чате видно, кому отвечает бот</>;
 }
 
 export function hintInterval(name: string, sec: number): ReactNode {

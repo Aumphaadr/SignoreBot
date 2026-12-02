@@ -1,0 +1,32 @@
+/* 18pt в исходном виджете соответствует 24 CSS-пикселям. */
+#chat {
+  --glow-blur: 15px;
+  --glow-room: calc(1.6 * var(--glow-blur));
+  --slide: 16px;
+  background: #060608;
+  color: #fafafa;
+  font: 700 var(--font-size)/1.5 Comfortaa, sans-serif;
+  text-shadow: 0 0 1px #000, 0 0 2px #000;
+}
+#log { padding: var(--glow-room); background: rgb(0 0 0 / 75%); }
+#chat[data-motion="true"] #log { padding-right: calc(var(--glow-room) + var(--slide)); }
+/* Поля соседних строк перекрываются и оставляют место для ореола.
+   Расстояние между репликами задаёт line-height. */
+#log > .line {
+  padding: var(--glow-room);
+  margin: calc(0px - var(--glow-room));
+  max-block-size: 100vh;
+}
+/* Если реплика заполняет всю высоту источника, её продолжение плавно затухает. */
+#log[data-clipped="true"] > .line:last-child {
+  mask-image: linear-gradient(to bottom, #000 calc(100% - var(--glow-room)), transparent calc(100% - 4px));
+}
+#chat[data-clear-canvas="true"], #chat[data-clear-canvas="true"] #log { background: transparent; }
+.meta { color: var(--nick); margin-inline-end: .3em; }
+[data-slot="name"]:not(:empty)::after { content: ":"; }
+.words { text-shadow: 0 0 var(--glow-blur) white; }
+.event, .quote { display: block; font-size: .68em; text-shadow: none; }
+.event { color: #e4c5ff; }
+.quote { color: #c5b7cd; }
+#chat[data-motion="true"] .arriving { animation: glide .3s ease-out both; }
+@keyframes glide { from { opacity: 0; transform: translateX(var(--slide)); } }

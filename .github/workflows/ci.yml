@@ -19,6 +19,8 @@ jobs:
         run: npm run test:overlay
       - name: Читалка — непрочитанное и упоминания
         run: npm run test:reader
+      - name: Сортировка команд, наград и таймеров
+        run: npm run test:sorting
       - name: Типы и сборка панели
         run: npm run build
       - name: Стражи — внешние адреса, значки, шрифты, лицензии библиотек

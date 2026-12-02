@@ -14,8 +14,14 @@ export default function TestButton({ response, vars, eventType }: { response: Re
       const parts: string[] = [];
       let ok = true;
       if (r.chatEnabled) {
-        if (r.chatSent) parts.push("текст ушёл в чат");
-        else { ok = false; parts.push(r.running ? "текст в чат не отправлен (см. логи)" : "текст в чат не отправлен — бот не запущен"); }
+        const announcement = response.chat.delivery === "announcement";
+        if (r.chatSent) {
+          parts.push(announcement ? "Twitch принял объявление" : "текст ушёл в чат");
+        } else {
+          ok = false;
+          const failure = announcement ? "объявление не отправлено" : "текст в чат не отправлен";
+          parts.push(r.running ? `${failure} (см. логи)` : `${failure} — бот не запущен`);
+        }
       }
       if (r.mediaEnabled) {
         if (r.mediaSent) parts.push("медиа показано на оверлее");

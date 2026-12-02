@@ -3,6 +3,7 @@
 .shoutouts-description {
   margin-bottom: 8px;
 }
+.shoutout-duration { white-space: nowrap; }
 
 .shoutouts-content {
   display: flex;

@@ -1,0 +1,77 @@
+/* Излом угла и шаг сетки можно менять независимо от двух цветов рамки. */
+#chat {
+  --cut: 16px;
+  --stroke: 2px;
+  --mesh: 18px;
+  --ink: #e8fafa;
+  --line: color-mix(in srgb, var(--frame-accent) 42%, #14262e);
+  --grid: color-mix(in srgb, var(--frame-accent) 8%, transparent);
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) 17px;
+  gap: 5px;
+  border: var(--stroke) solid var(--frame-accent);
+  border-radius: 0 var(--cut);
+  corner-shape: bevel;
+  overflow: hidden;
+  background:
+    linear-gradient(var(--grid) 1px, transparent 1px) 0 0 / var(--mesh) var(--mesh),
+    linear-gradient(90deg, var(--grid) 1px, transparent 1px) 0 0 / var(--mesh) var(--mesh), #09181f;
+  color: var(--ink);
+  font: 520 var(--font-size)/1.28 Jost, sans-serif;
+}
+/* В движках без corner-shape та же граница строится одним замкнутым кольцом. */
+@supports not (corner-shape: bevel) {
+  #chat {
+    --perimeter: 0 0, calc(100% - var(--cut)) 0, 100% var(--cut), 100% 100%, var(--cut) 100%, 0 calc(100% - var(--cut));
+    border: 0; border-radius: 0; padding: var(--stroke);
+    clip-path: polygon(var(--perimeter));
+  }
+  #chat::after {
+    /* Внутренняя грань отстоит от диагонали на ту же толщину, что и от прямых. */
+    --turn: max(var(--stroke), calc(var(--cut) + .414214 * var(--stroke)));
+    --far: calc(100% - var(--stroke));
+    content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none;
+    background: var(--frame-accent);
+    clip-path: polygon(evenodd, var(--perimeter), 0 0,
+      var(--stroke) var(--stroke), calc(100% - var(--turn)) var(--stroke),
+      var(--far) var(--turn), var(--far) var(--far), var(--turn) var(--far),
+      var(--stroke) calc(100% - var(--turn)), var(--stroke) var(--stroke));
+  }
+}
+.console-head {
+  display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 41px;
+  padding: 8px max(19px, var(--cut)) 6px 15px; border-bottom: 2px solid var(--frame-accent);
+  background: #102731; color: var(--ink);
+}
+.console-head strong { font: 750 17px/1.2 Jost, sans-serif; text-transform: uppercase; letter-spacing: .13em; }
+.signal { display: flex; align-items: flex-end; gap: 3px; flex: none; }
+.signal > span { width: 4px; height: 4px; background: var(--frame-accent); }
+.signal > :nth-child(2) { height: 8px; }
+.signal > :nth-child(3) { height: 12px; }
+.signal > :nth-child(4) { height: 16px; }
+.signal > :nth-child(5) { height: 20px; }
+.hazard { display: flex; flex: none; gap: 4px; height: 10px; transform: skewX(-45deg); }
+.hazard > span { width: 6px; background: var(--frame-accent); }
+.hazard > :nth-child(even) { background: var(--frame-accent-2); }
+.console-head .hazard { margin-left: auto; }
+.receiver { margin-inline: 12px; border-inline-end: 1px solid var(--line); }
+#log { inset-inline: 0 5px; gap: 4px; }
+.packet {
+  padding: .18em .48em; border-inline-start: 3px solid var(--frame-accent);
+  background: linear-gradient(90deg, #102d36, #0b1c25 80%);
+}
+.packet[data-to-host="true"], .packet:not([data-kind="message"]) { border-color: var(--frame-accent-2); }
+.packet time { color: #b6d2d7; font: .67em "Source Code Pro", monospace; }
+.packet [data-slot="name"] { color: var(--nick-light); }
+.packet [data-slot="name"]::after { content: " /"; color: var(--frame-accent); }
+.event, .quote { display: block; font-size: .79em; }
+.event, .mention.to-host { color: var(--frame-accent-2-on-dark); }
+.quote { color: #c1d9df; }
+.mention { color: var(--frame-accent-on-dark); }
+.console-foot { display: flex; align-items: center; gap: 8px; padding: 0 13px 5px max(23px, var(--cut)); }
+.console-foot .hazard { height: 8px; }
+.trace { flex: 1; height: 4px; border-block-end: 1px solid var(--line); border-inline-end: 20px solid var(--frame-accent-2); }
+#chat[data-ornaments="false"] { --grid: transparent; }
+#chat[data-clear-canvas="true"] { background: transparent; }
+#chat[data-motion="true"] .arriving { animation: receive .18s ease-out; }
+@keyframes receive { from { opacity: 0; transform: translateX(5px); } }

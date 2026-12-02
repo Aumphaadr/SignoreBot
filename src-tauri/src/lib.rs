@@ -148,10 +148,50 @@ fn fix_appimage_gstreamer_env() {
     }
 }
 
+// On X11 the proprietary NVIDIA driver can accumulate a sync_file per repaint
+// until WebKit runs out of descriptors and spins inside EGL. Select the CPU
+// compositor before GTK creates the first webview or starts child processes.
+#[cfg(target_os = "linux")]
+fn configure_webkit_compositor() -> bool {
+    use std::{env, fs, path::Path};
+    if env::var_os("WEBKIT_DISABLE_COMPOSITING_MODE").is_some()
+        || env::var_os("WEBKIT_FORCE_COMPOSITING_MODE").is_some()
+    {
+        return false;
+    }
+    let x11 = match env::var("GDK_BACKEND").ok().and_then(|v| v.split(',').next().map(str::to_owned)) {
+        Some(backend) => backend == "x11",
+        None => match env::var("XDG_SESSION_TYPE").as_deref() {
+            Ok("x11") => true,
+            Ok("wayland") => false,
+            _ => env::var_os("DISPLAY").is_some() && env::var_os("WAYLAND_DISPLAY").is_none(),
+        },
+    };
+    if !x11 {
+        return false;
+    }
+    let offload = env::var("__NV_PRIME_RENDER_OFFLOAD").as_deref() == Ok("1");
+    let Some(cards) = fs::read_dir("/sys/class/drm").ok() else { return false };
+    let nvidia = cards.flatten().any(|entry| {
+        let name = entry.file_name();
+        let Some(num) = name.to_str().and_then(|s| s.strip_prefix("card")) else { return false };
+        if num.parse::<u32>().is_err() { return false }
+        let device = entry.path().join("device");
+        fs::read_link(device.join("driver")).is_ok_and(|p| p.ends_with(Path::new("nvidia")))
+            && (offload || fs::read_to_string(device.join("boot_vga")).is_ok_and(|v| v.trim() == "1"))
+    });
+    if nvidia {
+        env::set_var("WEBKIT_DISABLE_COMPOSITING_MODE", "1");
+    }
+    nvidia
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     #[cfg(target_os = "linux")]
     fix_appimage_gstreamer_env();
+    #[cfg(target_os = "linux")]
+    let cpu_compositor = configure_webkit_compositor();
     tauri::Builder::default()
         // Вторая копия приложения (например, новая сборка при живой старой в
         // трее) не запускается, а показывает окно первой: две копии по очереди
@@ -164,11 +204,15 @@ pub fn run() {
         .plugin(tauri_plugin_dialog::init())
         .plugin(tauri_plugin_clipboard_manager::init())
         .plugin(tauri_plugin_notification::init())
-        .setup(|app| {
+        .setup(move |app| {
             let handle = app.handle().clone();
             let paths = resolve_paths(&handle);
             paths.ensure_dirs()?;
             logging::init(&paths);
+            #[cfg(target_os = "linux")]
+            if cpu_compositor {
+                tracing::info!(target: "signorebot::core", "Панель WebKit использует программный композитинг для NVIDIA на X11");
+            }
             logging::prune_old_logs(&paths, 30);
             tracing::info!(target: "signorebot::core", "SignoreBot {} · данные: {}", env!("CARGO_PKG_VERSION"), paths.root.display());
             let core = core::Core::start(handle, paths)?;
@@ -241,6 +285,8 @@ pub fn run() {
             commands::rewards_queue_url,
             commands::chat_send,
             commands::chat_reader_send,
+            commands::chat_overlay_catalog,
+            commands::chat_overlay_test,
             commands::chat_history,
             commands::chat_mark,
             commands::chat_moderate,

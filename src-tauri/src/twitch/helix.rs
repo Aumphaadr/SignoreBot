@@ -17,7 +17,7 @@ pub enum HelixError {
     Auth(#[from] AuthError),
     /// HTTP-ошибка Twitch: статус, сообщение, Retry-After (с).
     #[error("Twitch {status}: {message}")]
-    Http { status: u16, message: String, retry_after: Option<u64> },
+    Http { status: u16, message: String, retry_after: Option<u64>, bucket_exhausted: bool },
 }
 
 impl HelixError {
@@ -195,6 +195,22 @@ pub struct DropReason {
     pub message: String,
 }
 
+/// Retry as a plain message only after Twitch explicitly rejected the parent.
+pub(crate) fn rejected_reply_parent(result: &Result<SendMessageResult, HelixError>) -> bool {
+    let reason = match result {
+        Err(HelixError::Http { status: 400, message, .. }) => message,
+        Ok(SendMessageResult { is_sent: false, drop_reason: Some(reason), .. }) => match reason.code.as_str() {
+            "msg_reply_parent_deleted" | "msg_reply_parent_not_found" => return true,
+            "msg_rejected" => &reason.message,
+            _ => return false,
+        },
+        _ => return false,
+    };
+    let reason = reason.to_ascii_lowercase();
+    (reason.contains("reply_parent_message_id") || reason.contains("parent message"))
+        && ["not valid", "invalid", "not found", "deleted", "does not exist"].iter().any(|s| reason.contains(s))
+}
+
 #[derive(Debug, Deserialize)]
 pub struct EventSubCreated {
     pub id: String,
@@ -202,6 +218,7 @@ pub struct EventSubCreated {
 }
 
 pub struct Helix {
+    api_root: String,
     http: reqwest::Client,
     auth: Arc<AuthManager>,
 }
@@ -212,28 +229,31 @@ enum Body<'a> {
 }
 
 impl Helix {
-    pub fn new(auth: Arc<AuthManager>) -> Self {
+    pub fn new(auth: Arc<AuthManager>) -> Self { Self::at(auth, HELIX) }
+
+    pub(crate) fn at(auth: Arc<AuthManager>, api_root: &str) -> Self {
         let http = reqwest::Client::builder()
             .user_agent("SignoreBot/0.1")
             .timeout(std::time::Duration::from_secs(20))
             .build()
             .expect("reqwest client");
-        Self { http, auth }
+        Self { http, auth, api_root: api_root.to_owned() }
     }
 
     async fn request(
         &self,
         kind: AccountKind,
         method: reqwest::Method,
-        url: &str,
+        path: &str,
         query: &[(&str, &str)],
         body: Body<'_>,
     ) -> Result<reqwest::Response, HelixError> {
+        let url = format!("{}/{path}", self.api_root);
         let mut token = self.auth.access_token(kind).await?;
         for attempt in 0..2 {
             let mut req = self
                 .http
-                .request(method.clone(), url)
+                .request(method.clone(), &url)
                 .header("Client-Id", self.auth.client_id())
                 .bearer_auth(&token)
                 .query(query);
@@ -250,13 +270,17 @@ impl Helix {
             if resp.status().is_success() {
                 return Ok(resp);
             }
-            // Retry-After — секунды; Ratelimit-Reset — Unix-время сброса.
+            let bucket_exhausted = resp.headers().get("ratelimit-remaining").is_some_and(|v| v == "0");
+            // Ratelimit-Reset относится к общему бюджету Helix. У шатаутов свой кулдаун.
             let retry_after = resp
                 .headers()
                 .get("retry-after")
                 .and_then(|v| v.to_str().ok())
                 .and_then(|v| v.parse::<u64>().ok())
                 .or_else(|| {
+                    if path == "chat/shoutouts" && !bucket_exhausted {
+                        return None;
+                    }
                     resp.headers()
                         .get("ratelimit-reset")
                         .and_then(|v| v.to_str().ok())
@@ -264,13 +288,13 @@ impl Helix {
                         .map(|reset| reset.saturating_sub(chrono::Utc::now().timestamp() as u64))
                 });
             let message = resp.json::<ErrBody>().await.map(|e| e.message).unwrap_or_default();
-            return Err(HelixError::Http { status, message, retry_after });
+            return Err(HelixError::Http { status, message, retry_after, bucket_exhausted });
         }
         unreachable!()
     }
 
     async fn get_json<T: DeserializeOwned>(&self, kind: AccountKind, path: &str, query: &[(&str, &str)]) -> Result<T, HelixError> {
-        let resp = self.request(kind, reqwest::Method::GET, &format!("{HELIX}/{path}"), query, Body::None).await?;
+        let resp = self.request(kind, reqwest::Method::GET, path, query, Body::None).await?;
         Ok(resp.json::<T>().await?)
     }
 
@@ -305,16 +329,23 @@ impl Helix {
         if let Some(p) = reply_parent {
             body["reply_parent_message_id"] = serde_json::Value::String(p.to_string());
         }
-        let resp = self.request(kind, reqwest::Method::POST, &format!("{HELIX}/chat/messages"), &[], Body::Json(&body)).await?;
+        let resp = self.request(kind, reqwest::Method::POST, "chat/messages", &[], Body::Json(&body)).await?;
         let env: Envelope<SendMessageResult> = resp.json().await?;
-        env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None })
+        env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None, bucket_exhausted: false })
+    }
+
+    pub async fn send_announcement(&self, broadcaster: &str, sender: &str, message: &str, color: crate::config::AnnouncementColor) -> Result<(), HelixError> {
+        let body = serde_json::json!({ "message": message, "color": color });
+        self.request(AccountKind::Bot, reqwest::Method::POST, "chat/announcements",
+            &[("broadcaster_id", broadcaster), ("moderator_id", sender)], Body::Json(&body)).await?;
+        Ok(())
     }
 
     pub async fn delete_chat_message(&self, kind: AccountKind, broadcaster_id: &str, moderator_id: &str, message_id: &str) -> Result<(), HelixError> {
         self.request(
             kind,
             reqwest::Method::DELETE,
-            &format!("{HELIX}/moderation/chat"),
+            "moderation/chat",
             &[("broadcaster_id", broadcaster_id), ("moderator_id", moderator_id), ("message_id", message_id)],
             Body::None,
         )
@@ -326,7 +357,7 @@ impl Helix {
         self.request(
             kind,
             reqwest::Method::POST,
-            &format!("{HELIX}/chat/shoutouts"),
+            "chat/shoutouts",
             &[("from_broadcaster_id", from_id), ("to_broadcaster_id", to_id), ("moderator_id", moderator_id)],
             Body::None,
         )
@@ -354,10 +385,10 @@ impl Helix {
     /// Создать награду от имени стримера (нужно `channel:manage:redemptions`).
     pub async fn create_custom_reward(&self, kind: AccountKind, broadcaster_id: &str, r: &NewReward) -> Result<ChannelReward, HelixError> {
         let body = r.body();
-        let resp = self.request(kind, reqwest::Method::POST, &format!("{HELIX}/channel_points/custom_rewards"), &[("broadcaster_id", broadcaster_id)], Body::Json(&body)).await?;
+        let resp = self.request(kind, reqwest::Method::POST, "channel_points/custom_rewards", &[("broadcaster_id", broadcaster_id)], Body::Json(&body)).await?;
         let env: Envelope<RawReward> = resp.json().await?;
         let mut managed = std::collections::HashSet::new();
-        let raw = env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None })?;
+        let raw = env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None, bucket_exhausted: false })?;
         managed.insert(raw.id.clone());
         Ok(raw_to_reward(raw, &managed))
     }
@@ -365,9 +396,9 @@ impl Helix {
     /// Изменить параметры награды, созданной нашим приложением; возвращает награду как она теперь на канале.
     pub async fn update_custom_reward(&self, kind: AccountKind, broadcaster_id: &str, reward_id: &str, r: &NewReward) -> Result<ChannelReward, HelixError> {
         let body = r.body();
-        let resp = self.request(kind, reqwest::Method::PATCH, &format!("{HELIX}/channel_points/custom_rewards"), &[("broadcaster_id", broadcaster_id), ("id", reward_id)], Body::Json(&body)).await?;
+        let resp = self.request(kind, reqwest::Method::PATCH, "channel_points/custom_rewards", &[("broadcaster_id", broadcaster_id), ("id", reward_id)], Body::Json(&body)).await?;
         let env: Envelope<RawReward> = resp.json().await?;
-        let raw = env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None })?;
+        let raw = env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None, bucket_exhausted: false })?;
         let mut managed = std::collections::HashSet::new();
         managed.insert(raw.id.clone());
         Ok(raw_to_reward(raw, &managed))
@@ -375,14 +406,14 @@ impl Helix {
 
     /// Удалить награду, созданную нашим приложением (Twitch не даст удалить чужую).
     pub async fn delete_custom_reward(&self, kind: AccountKind, broadcaster_id: &str, reward_id: &str) -> Result<(), HelixError> {
-        self.request(kind, reqwest::Method::DELETE, &format!("{HELIX}/channel_points/custom_rewards"), &[("broadcaster_id", broadcaster_id), ("id", reward_id)], Body::None).await?;
+        self.request(kind, reqwest::Method::DELETE, "channel_points/custom_rewards", &[("broadcaster_id", broadcaster_id), ("id", reward_id)], Body::None).await?;
         Ok(())
     }
 
     /// Переименовать награду, созданную нашим приложением.
     pub async fn update_custom_reward_title(&self, kind: AccountKind, broadcaster_id: &str, reward_id: &str, title: &str) -> Result<(), HelixError> {
         let body = serde_json::json!({ "title": title });
-        self.request(kind, reqwest::Method::PATCH, &format!("{HELIX}/channel_points/custom_rewards"), &[("broadcaster_id", broadcaster_id), ("id", reward_id)], Body::Json(&body)).await?;
+        self.request(kind, reqwest::Method::PATCH, "channel_points/custom_rewards", &[("broadcaster_id", broadcaster_id), ("id", reward_id)], Body::Json(&body)).await?;
         Ok(())
     }
 
@@ -390,7 +421,7 @@ impl Helix {
     /// Только для наград, созданных нашим приложением, и только пока погашение UNFULFILLED.
     pub async fn update_redemption_status(&self, kind: AccountKind, broadcaster_id: &str, reward_id: &str, redemption_id: &str, status: &str) -> Result<(), HelixError> {
         let body = serde_json::json!({ "status": status });
-        self.request(kind, reqwest::Method::PATCH, &format!("{HELIX}/channel_points/custom_rewards/redemptions"), &[("broadcaster_id", broadcaster_id), ("reward_id", reward_id), ("id", redemption_id)], Body::Json(&body)).await?;
+        self.request(kind, reqwest::Method::PATCH, "channel_points/custom_rewards/redemptions", &[("broadcaster_id", broadcaster_id), ("reward_id", reward_id), ("id", redemption_id)], Body::Json(&body)).await?;
         Ok(())
     }
 
@@ -408,9 +439,9 @@ impl Helix {
             "condition": condition,
             "transport": { "method": "websocket", "session_id": session_id },
         });
-        let resp = self.request(kind, reqwest::Method::POST, &format!("{HELIX}/eventsub/subscriptions"), &[], Body::Json(&body)).await?;
+        let resp = self.request(kind, reqwest::Method::POST, "eventsub/subscriptions", &[], Body::Json(&body)).await?;
         let env: Envelope<EventSubCreated> = resp.json().await?;
-        env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None })
+        env.data.into_iter().next().ok_or(HelixError::Http { status: 0, message: "пустой ответ".into(), retry_after: None, bucket_exhausted: false })
     }
 }
 
@@ -432,7 +463,7 @@ impl Helix {
     pub async fn ban_user(&self, broadcaster_id: &str, user_id: &str, seconds: Option<u32>, reason: &str) -> Result<(), HelixError> {
         let mut data = serde_json::json!({"user_id": user_id, "reason": reason});
         if let Some(duration) = seconds { data["duration"] = duration.into(); }
-        self.request(AccountKind::Broadcaster, reqwest::Method::POST, &format!("{HELIX}/moderation/bans"),
+        self.request(AccountKind::Broadcaster, reqwest::Method::POST, "moderation/bans",
             &[("broadcaster_id", broadcaster_id), ("moderator_id", broadcaster_id)], Body::Json(&serde_json::json!({"data": data}))).await?;
         Ok(())
     }
@@ -440,7 +471,7 @@ impl Helix {
 
 impl Helix {
     pub async fn warn_user(&self, broadcaster_id: &str, user_id: &str, reason: &str) -> Result<(), HelixError> {
-        self.request(AccountKind::Broadcaster, reqwest::Method::POST, &format!("{HELIX}/moderation/warnings"),
+        self.request(AccountKind::Broadcaster, reqwest::Method::POST, "moderation/warnings",
             &[("broadcaster_id", broadcaster_id), ("moderator_id", broadcaster_id)],
             Body::Json(&serde_json::json!({"data":{"user_id":user_id,"reason":reason}}))).await?;
         Ok(())

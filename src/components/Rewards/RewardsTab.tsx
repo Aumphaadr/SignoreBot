@@ -2,7 +2,7 @@ import Icon from "../Icon";
 import TestButton from "../Common/TestButton";
 import Tooltip from "../Tooltip";
 import { Em, Hint, hintOverlay, hintOverlayAll, hintReaction, hintRewardCost, hintRewardMissing, hintStatus } from "../Common/hints";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useReducer, useState } from "react";
 import { api, errText, type ChannelReward, type ManagedCopyResult, type NewReward, type PendingRedemption, type Reward } from "../../api";
 import RewardParamsForm, { defaultParams, paramsFromChannel, paramsProblem } from "./RewardParamsForm";
 import { openUrl } from "@tauri-apps/plugin-opener";
@@ -11,6 +11,8 @@ import { defaultReward } from "../../api/defaults";
 import { useAppState } from "../../state/AppState";
 import { reactionBadge } from "../Commands/CommandsTab";
 import Modal, { ModalActions } from "../Common/Modal";
+import ListSort, { useListSort } from "../Common/ListSort";
+import { availableRewards, rewardSortOptions, sortedRewardCards } from "../Common/listSorting";
 import ResponseEditor from "../Common/ResponseEditor";
 import { VariableBadge, VariableBadges } from "../Common/VariableBadge";
 import { useNotification, NOTIFICATION_TYPES } from "../Notification";
@@ -18,11 +20,13 @@ import "./RewardsTab.css";
 
 const VARS = ["user", "message"];
 const DESCR = { user: "Пользователь, активировавший награду.", message: "Текст, введённый при активации награды." };
+const EMPTY_CHANNEL: ChannelReward[] = [];
+type RewardCatalog = { channelId: string; items: ChannelReward[]; state: "loading" | "ready" | "unavailable" };
 
-function RewardSelector({ channel, existing, loading, onRefresh, onPick, onCancel }: { channel: ChannelReward[]; existing: Reward[]; loading: boolean; onRefresh: () => void; onPick: (r: ChannelReward) => void; onCancel: () => void }) {
+function RewardSelector({ channel, existing, loading, verified, onRefresh, onPick, onCancel }: { channel: ChannelReward[]; existing: Reward[]; loading: boolean; verified: boolean; onRefresh: () => void; onPick: (r: ChannelReward) => void; onCancel: () => void }) {
   const [id, setId] = useState("");
-  const available = channel.filter((r) => !existing.some((e) => e.rewardId === r.id));
-  const picked = channel.find((r) => r.id === id);
+  const available = availableRewards(channel, existing);
+  const picked = available.find((r) => r.id === id);
   return (
     <div className="reward-selector">
       <div className="channel-rewards-info">
@@ -30,17 +34,17 @@ function RewardSelector({ channel, existing, loading, onRefresh, onPick, onCance
           <span><Icon name="channel-points" /> Награды канала</span>
           <button onClick={onRefresh} className="refresh-btn" disabled={loading}><Icon name="refresh" className={loading ? "spinning" : ""} /> {loading ? "Загрузка..." : "Обновить"}</button>
         </div>
-        {!loading && channel.length === 0 && (
+        {!loading && !verified && channel.length === 0 && (
           <div className="no-rewards-warning">
             <p><Icon name="triangle-alert" /> Не удалось загрузить награды канала</p>
             <ul><li>Оба аккаунта должны быть авторизованы и бот запущен (вкладка «Состояние»)</li><li>На канале должны быть пользовательские награды</li></ul>
           </div>
         )}
-        {!loading && channel.length > 0 && available.length === 0 && <div className="no-available-rewards"><p><Icon name="circle-check" /> Все доступные награды уже настроены</p></div>}
+        {verified && available.length === 0 && <div className="no-available-rewards"><p><Icon name="circle-check" /> {channel.length ? "Все доступные награды уже настроены" : "На канале пока нет пользовательских наград"}</p></div>}
         {available.length > 0 && (
           <div className="form-group">
-            <label>Выберите награду</label>
-            <select value={id} onChange={(e) => setId(e.target.value)} className="reward-select">
+            <label htmlFor="reward-picker">Выберите награду</label>
+            <select id="reward-picker" value={picked?.id ?? ""} onChange={(e) => setId(e.target.value)} className="reward-select">
               <option value="">-- Выберите награду --</option>
               {available.map((r) => <option key={r.id} value={r.id}>{r.title} ({r.cost}) {r.requiresInput ? "— с текстом" : ""}</option>)}
             </select>
@@ -64,8 +68,16 @@ export default function RewardsTab() {
   const { config, setSection, status, onChanged } = useAppState();
   const { showNotification, showConfirm } = useNotification();
   const rewards = config.rewards;
-  const [channel, setChannel] = useState<ChannelReward[]>([]);
-  const [loading, setLoading] = useState(false);
+  const running = !!status?.running;
+  const channelId = running ? status?.broadcaster.userId ?? null : null;
+  const [catalog, setCatalog] = useState<RewardCatalog | null>(null);
+  const [catalogRevision, refreshCatalog] = useReducer((n: number) => n + 1, 0);
+  const currentCatalog = catalog?.channelId === channelId ? catalog : null;
+  const channel = currentCatalog?.items ?? EMPTY_CHANNEL;
+  const verified = currentCatalog?.state === "ready";
+  const channelById = useMemo(() => new Map(channel.map((r) => [r.id, r])), [channel]);
+  const sort = useListSort("sb.rewardSort", rewardSortOptions);
+  const cards = useMemo(() => sortedRewardCards(rewards, channelById, sort.value), [rewards, channelById, sort.value]);
   const [editing, setEditing] = useState<{ reward: Reward | null; isNew: boolean } | null>(null);
   const [redemptions, setRedemptions] = useState<PendingRedemption[]>([]);
   const [copyInfo, setCopyInfo] = useState<{ reward: Reward; result: ManagedCopyResult } | null>(null);
@@ -80,7 +92,7 @@ export default function RewardsTab() {
       const created = await api.rewardCreateTwitch(creating);
       setCreating(null);
       showNotification(`Награда «${created.title}» создана на Twitch. Картинку ей можно загрузить в панели Twitch — приложениям Twitch этого не даёт.`, NOTIFICATION_TYPES.SUCCESS, 8000);
-      void load();
+      refreshCatalog();
       setEditing({ reward: { ...defaultReward(created.id, created.title), managed: true }, isNew: true });
     } catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 8000); }
     finally { setCreatingBusy(false); }
@@ -88,41 +100,46 @@ export default function RewardsTab() {
   const loadRedemptions = useCallback(() => { api.redemptionsList().then(setRedemptions).catch(() => {}); }, []);
   useEffect(() => { loadRedemptions(); }, [loadRedemptions]);
 
-  const running = !!status?.running;
-  const load = useCallback(async () => {
-    if (!running) { setChannel([]); return; }
-    setLoading(true);
-    try { setChannel(await api.rewardsChannel()); } catch (e) { setChannel([]); showNotification(`${errText(e)}`, NOTIFICATION_TYPES.WARNING, 3000); }
-    finally { setLoading(false); }
-  }, [showNotification, running]);
-  useEffect(() => { void load(); }, [load]);
-  useEffect(() => onChanged("runtime", () => void load()), [onChanged, load]);
-  useEffect(() => onChanged("rewards", () => { void load(); loadRedemptions(); }), [onChanged, load, loadRedemptions]);
+  useEffect(() => {
+    if (!channelId) { setCatalog(null); return; }
+    let active = true;
+    setCatalog((prev) => ({ channelId, items: prev?.channelId === channelId ? prev.items : EMPTY_CHANNEL, state: "loading" }));
+    api.rewardsChannel().then((items) => {
+      if (active) setCatalog({ channelId, items, state: "ready" });
+    }).catch((e) => {
+      if (!active) return;
+      setCatalog((prev) => prev && { ...prev, state: "unavailable" });
+      showNotification(errText(e), NOTIFICATION_TYPES.WARNING, 3000);
+    });
+    return () => { active = false; };
+  }, [channelId, catalogRevision, showNotification]);
+  useEffect(() => onChanged("runtime", refreshCatalog), [onChanged, refreshCatalog]);
+  useEffect(() => onChanged("rewards", () => { refreshCatalog(); loadRedemptions(); }), [onChanged, refreshCatalog, loadRedemptions]);
   const openQueue = async () => { try { await openUrl(await api.rewardsQueueUrl()); } catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 4000); } };
   const saveOriginalImage = async (r: Reward) => {
     try {
       const directory = await chooseFolder({ directory: true, multiple: false, title: "Папка для иконок награды: 28×28, 56×56 и 112×112" });
       if (typeof directory !== "string") return;
       const saved = await api.rewardImagesSave(r.id, directory);
-      showNotification(`Сохранены PNG 28×28, 56×56 и 112×112: ${saved}`, NOTIFICATION_TYPES.SUCCESS, 6000);
+      showNotification(`Сохранены PNG 28×28, 56×56 и 112×112 (до 25 КБ каждый) в папке ${saved}`, NOTIFICATION_TYPES.SUCCESS, 6000);
     } catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 6000); }
   };
   const makeCopy = (r: Reward) => showConfirm(
     `Создать через бота копию награды «${r.rewardTitle}»?\n\nКопия получит те же цену, цвет, подсказку и лимиты и название «${r.rewardTitle} (бот)». Реакция SignoreBot перейдёт на копию. Оригинал останется на канале — его нужно будет удалить в панели Twitch, после чего пометку «(бот)» можно убрать одной кнопкой.`,
     async () => {
-      try { const result = await api.rewardCreateManagedCopy(r.id); setCopyInfo({ reward: r, result }); void load(); }
+      try { const result = await api.rewardCreateManagedCopy(r.id); setCopyInfo({ reward: r, result }); refreshCatalog(); }
       catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 8000); }
     },
   );
   const finishCopy = async (r: Reward) => {
-    try { const t = await api.rewardFinishManagedCopy(r.id); showNotification(`Название награды: «${t}»`, NOTIFICATION_TYPES.SUCCESS, 3000); setCopyInfo(null); void load(); }
+    try { const t = await api.rewardFinishManagedCopy(r.id); showNotification(`Название награды: «${t}»`, NOTIFICATION_TYPES.SUCCESS, 3000); setCopyInfo(null); refreshCatalog(); }
     catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 8000); }
   };
   const openRedemptions = redemptions.filter((x) => x.status === "pending" || x.status === "refunded");
   const deleteOnTwitch = (r: Reward) => showConfirm(
     `Удалить награду «${r.rewardTitle}» на Twitch?\n\nЗрители её больше не увидят, невыполненные погашения останутся в очереди запросов Twitch. Реакция в боте тоже будет удалена. Это действие нельзя отменить.`,
     async () => {
-      try { const t = await api.rewardDeleteTwitch(r.id); setEditing(null); showNotification(`Награда «${t}» удалена на Twitch`, NOTIFICATION_TYPES.WARNING, 4000); void load(); }
+      try { const t = await api.rewardDeleteTwitch(r.id); setEditing(null); showNotification(`Награда «${t}» удалена на Twitch`, NOTIFICATION_TYPES.WARNING, 4000); refreshCatalog(); }
       catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 8000); }
     },
   );
@@ -144,11 +161,11 @@ export default function RewardsTab() {
           <div className={`eventsub-indicator ${es?.connected ? "connected" : running ? "connecting" : "disconnected"}`}>{es?.connected ? <><Icon name="radio" /> Связь с Twitch есть</> : running ? <><Icon name="loader" className="spinning" /> Связь с Twitch устанавливается…</> : <><Icon name="radio-off" /> Связи с Twitch нет</>}</div>
           {es?.connected && <Hint text="Количество активных подписок на сообщения и события Twitch, а не платных подписчиков канала"><span className="eventsub-subs-count"><Icon name="radio-tower" /> Подписок: {es.subscriptions}</span></Hint>}
         </div>
+        {rewards.length > 1 && <ListSort {...sort} />}
       </div>
       <div className="rewards-list">
         {rewards.length === 0 && <div className="empty-rewards"><p><Icon name="inbox" /> Реакции на награды не настроены</p><p className="hint">Нажмите «Добавить реакцию»</p></div>}
-        {rewards.map((r) => {
-          const info = channel.find((c) => c.id === r.rewardId);
+        {cards.map(({ reaction: r, info }) => {
           const ov = r.response.media.enabled && r.response.media.overlay ? config.overlays.find((o) => o.id === r.response.media.overlay) : null;
           return (
             <div key={r.id} className={`reward-card ${!r.enabled ? "disabled" : ""}`}>
@@ -157,7 +174,7 @@ export default function RewardsTab() {
                   {info?.image && <img src={info.image} alt="" className="reward-icon" />}
                   <span className="reward-name">{r.rewardTitle}</span>
                   {info && <Hint text={hintRewardCost(r.rewardTitle, info.cost)}><span className="reward-cost">{info.cost} <Icon name="channel-points" /></span></Hint>}
-                  {channel.length > 0 && !info && <Hint text={hintRewardMissing(r.rewardTitle)}><span className="reward-status-badge disabled">нет на канале</span></Hint>}
+                  {verified && !info && <Hint text={hintRewardMissing(r.rewardTitle)}><span className="reward-status-badge disabled">нет на канале</span></Hint>}
                   {info?.isManaged && <Hint text={<>награда <Em>«{r.rewardTitle}»</Em> создана через бота: бот может менять её и возвращать баллы зрителям</>}><span className="reward-status-badge managed"><Icon name="robot" /></span></Hint>}
                   {r.managed && r.originalRewardId && <Hint text={<>копия ещё с пометкой «(бот)»: удалите оригинал в панели Twitch и нажмите «Убрать пометку» в редакторе</>}><span className="reward-status-badge warning-badge">оригинал не удалён</span></Hint>}
                   {r.refundIfUnavailable && info?.isManaged && <Hint text={<>если оверлей выключен, бот вернёт баллы зрителю; удачные погашения бот закрывает сам</>}><span className="reward-status-badge refund"><Icon name="undo" /> возврат</span></Hint>}
@@ -204,7 +221,7 @@ export default function RewardsTab() {
           <div className="redemptions-list">
             {openRedemptions.map((x) => {
               const rw = rewards.find((r) => r.rewardId === x.rewardId);
-              const managed = !!channel.find((c) => c.id === x.rewardId)?.isManaged;
+              const managed = !!channelById.get(x.rewardId)?.isManaged;
               return (
                 <div key={x.redemptionId} className={`redemption-row ${x.status}`}>
                   <div className="redemption-main">
@@ -246,9 +263,9 @@ export default function RewardsTab() {
       <Modal isOpen={!!editing} onClose={() => setEditing(null)} size={editing?.reward ? "xlarge" : "medium"}
         title={!editing ? "" : !editing.reward ? "Выберите награду" : editing.isNew ? `Создание реакции на «${editing.reward.rewardTitle}»` : `Редактирование реакции на «${editing.reward.rewardTitle}»`}>
         {editing && !editing.reward && (
-          <RewardSelector channel={channel} existing={rewards} loading={loading} onRefresh={() => void load()} onPick={(c) => setEditing({ reward: defaultReward(c.id, c.title), isNew: true })} onCancel={() => setEditing(null)} />
+          <RewardSelector channel={channel} existing={rewards} loading={currentCatalog?.state === "loading"} verified={verified} onRefresh={refreshCatalog} onPick={(c) => setEditing({ reward: defaultReward(c.id, c.title), isNew: true })} onCancel={() => setEditing(null)} />
         )}
-        {editing?.reward && <RewardEditor key={editing.reward.id} initial={editing.reward} isNew={editing.isNew} onSave={save} info={channel.find((c) => c.id === editing.reward!.rewardId)} onMakeCopy={(rw) => { save(rw); makeCopy(rw); }} onFinishCopy={(rw) => { save(rw); void finishCopy(rw); }} onSaveImage={(rw) => void saveOriginalImage(rw)} onChannelReload={() => void load()} onDeleteTwitch={(rw) => deleteOnTwitch(rw)} />}
+        {editing?.reward && <RewardEditor key={editing.reward.id} initial={editing.reward} isNew={editing.isNew} onSave={save} info={channelById.get(editing.reward.rewardId)} onMakeCopy={(rw) => { save(rw); makeCopy(rw); }} onFinishCopy={(rw) => { save(rw); void finishCopy(rw); }} onSaveImage={(rw) => void saveOriginalImage(rw)} onChannelReload={refreshCatalog} onDeleteTwitch={(rw) => deleteOnTwitch(rw)} />}
       </Modal>
     </div>
   );

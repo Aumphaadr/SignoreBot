@@ -272,6 +272,7 @@ impl Core {
         let state = ServerState {
             config: Arc::clone(&self.config),
             hub: self.hub.clone(),
+            reader: self.engine.reader.clone(),
             media_dir: self.paths.media_dir(),
             start_time: self.start_time,
         };
@@ -367,26 +368,40 @@ impl Core {
 
     /// Применить изменение к конфигу и сохранить. Подсистемы уведомляются.
     pub fn update_config<F: FnOnce(&mut Config)>(self: &Arc<Self>, f: F) -> Result<(), String> {
-        let (net_before, client_before) = {
-            let c = self.config.read();
-            (c.network.clone(), c.twitch.client_id.clone())
+        self.try_update_config(|cfg| { f(cfg); Ok(()) })
+    }
+
+    pub fn try_update_config<F: FnOnce(&mut Config) -> Result<(), String>>(self: &Arc<Self>, f: F) -> Result<(), String> {
+        let (client_id, restart_server, overlay_changed, overlay_status_changed, banwords_changed, timers_changed) = {
+            // Serialize saves while letting the UI and the overlay read the committed config during disk I/O.
+            let cfg = self.config.upgradable_read();
+            let mut next = cfg.clone();
+            f(&mut next)?;
+            next.normalize();
+            store::save(&self.paths, &next).map_err(|e| e.to_string())?;
+            let client_id = (cfg.twitch.client_id != next.twitch.client_id).then(|| next.twitch.client_id.clone());
+            let restart_server = cfg.network.http_port != next.network.http_port || cfg.network.allow_lan != next.network.allow_lan;
+            let routes_changed = cfg.overlays != next.overlays
+                || cfg.network.overlay_key != next.network.overlay_key;
+            let overlay_changed = routes_changed || cfg.chat_overlay != next.chat_overlay;
+            let overlay_status_changed = routes_changed || cfg.network.prefer_localhost_urls != next.network.prefer_localhost_urls;
+            let banwords_changed = cfg.banwords != next.banwords;
+            let timers_changed = cfg.periodic_events != next.periodic_events;
+            let mut cfg = parking_lot::RwLockUpgradableReadGuard::upgrade(cfg);
+            if cfg.chat_overlay.outputs != next.chat_overlay.outputs {
+                self.engine.reader.update_overlay_outputs(&cfg.chat_overlay, &next.chat_overlay);
+            }
+            *cfg = next;
+            (client_id, restart_server, overlay_changed, overlay_status_changed, banwords_changed, timers_changed)
         };
-        {
-            let mut c = self.config.write();
-            f(&mut c);
-            c.normalize();
+        if overlay_changed { self.hub.config_changed.send_replace(()); }
+        if overlay_status_changed { self.emit_changed("overlays"); }
+        if banwords_changed { self.engine.on_config_changed(); }
+        if timers_changed { self.scheduler.reload(); }
+        if let Some(id) = client_id {
+            self.auth.set_client_id(id);
         }
-        self.save_config()?;
-        self.engine.on_config_changed();
-        self.scheduler.reload();
-        let (net_after, client_after) = {
-            let c = self.config.read();
-            (c.network.clone(), c.twitch.client_id.clone())
-        };
-        if client_after != client_before {
-            self.auth.set_client_id(client_after);
-        }
-        if net_after.http_port != net_before.http_port || net_after.allow_lan != net_before.allow_lan {
+        if restart_server {
             let c = Arc::clone(self);
             tauri::async_runtime::spawn(async move { c.start_server().await });
         }
@@ -395,7 +410,7 @@ impl Core {
     }
 
     pub fn save_config(&self) -> Result<(), String> {
-        let cfg = self.config.read().clone();
+        let cfg = self.config.upgradable_read();
         store::save(&self.paths, &cfg).map_err(|e| e.to_string())
     }
 
@@ -483,6 +498,26 @@ impl Core {
         }
 
         self.engine.reader.set_channel(&ids.broadcaster_id);
+        let badge_channel = ids.broadcaster_id.clone();
+        let badge_reader = self.engine.reader.clone();
+        let badge_helix = self.helix.clone();
+        let badge_cancel = cancel.clone();
+        tauri::async_runtime::spawn(async move {
+            loop {
+                let badges = tokio::select! {
+                    _ = badge_cancel.cancelled() => return,
+                    result = badge_helix.chat_badges(&badge_channel) => result,
+                };
+                let retry = if let Ok(sets) = badges {
+                    badge_reader.set_badges(&badge_channel, sets);
+                    3600
+                } else { 60 };
+                tokio::select! {
+                    _ = badge_cancel.cancelled() => return,
+                    _ = tokio::time::sleep(std::time::Duration::from_secs(retry)) => {}
+                }
+            }
+        });
         // EventSub → движок
         let (tx, mut rx) = tokio::sync::mpsc::channel::<TwitchEvent>(256);
         tauri::async_runtime::spawn(run_session(SessionParams {
@@ -500,7 +535,7 @@ impl Core {
                 tokio::select! {
                     _ = c2.cancelled() => break,
                     ev = rx.recv() => match ev {
-                        Some(ev) => eng.dispatch(ev).await,
+                        Some(ev) => tokio::select! { biased; _ = c2.cancelled() => break, _ = eng.dispatch(ev) => () },
                         None => break,
                     }
                 }
@@ -515,18 +550,16 @@ impl Core {
         let c3 = cancel.clone();
         let notify = self.engine.shoutout.notify_handle();
         tauri::async_runtime::spawn(async move {
-            loop {
-                tokio::select! {
-                    _ = c3.cancelled() => break,
-                    _ = notify.notified() => {
-                        while eng.shoutout_step().await {
-                            if c3.is_cancelled() { break; }
-                        }
+            tokio::select! {
+                biased;
+                _ = c3.cancelled() => (),
+                _ = async {
+                    loop {
+                        if !eng.shoutout_step().await { notify.notified().await; }
                     }
-                }
+                } => (),
             }
         });
-        self.engine.shoutout.notify_handle().notify_one();
 
         // Зрители
         let eng = Arc::clone(&self.engine);

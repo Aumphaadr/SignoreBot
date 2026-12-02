@@ -1,0 +1,110 @@
+{
+  "schemaVersion": 1,
+  "defaults": {
+    "fontPx": 20, "maxRows": 12, "delay": 0, "ttl": 0,
+    "badges": true, "events": true, "hideCommands": false, "mutedLogins": "",
+    "time": false, "motion": true, "clearCanvas": false,
+    "frameTitle": "Чат", "frameAccent": "#b9a2ff", "frameAccent2": "#e6c982", "ornaments": true
+  },
+  "presets": [
+    {
+      "id": "glow", "name": "Свечение", "icon": "star",
+      "description": "Цветные ники и мягкое свечение текста на тёмной подложке.",
+      "settings": { "fontPx": 24, "maxRows": 24 }
+    },
+    {
+      "id": "captions", "name": "Титры", "icon": "layers",
+      "description": "Две последние реплики на отдельных тёмных плашках. Через 14 секунд реплика исчезает.",
+      "settings": { "fontPx": 27, "maxRows": 2, "ttl": 14, "clearCanvas": true }
+    },
+    {
+      "id": "journal", "name": "Журнал эфира", "icon": "clock",
+      "description": "Плотная колонка с временем каждой реплики. События получают свою строку.",
+      "settings": { "fontPx": 18, "maxRows": 16, "time": true, "motion": false }
+    },
+    {
+      "id": "dialogue", "name": "Диалог", "icon": "message-dots",
+      "description": "Светлые карточки объединяют соседние реплики одного автора. Реплай открывает новую группу.",
+      "settings": { "fontPx": 20, "maxRows": 8, "clearCanvas": true }
+    },
+    {
+      "id": "neon", "name": "Неоновый порт", "icon": "radio-tower",
+      "description": "Пульт связи со скошенными углами, шкалой сигнала и двухцветной разметкой.",
+      "settings": { "fontPx": 20, "maxRows": 12, "time": true, "frameTitle": "Канал связи", "frameAccent": "#58e5e0", "frameAccent2": "#ff738d" }
+    },
+    {
+      "id": "strawberry", "name": "Клубничное молоко", "icon": "heart",
+      "description": "Бумажные записки под лентой с бантом, в рамке с кружевом и мелким горошком.",
+      "settings": { "fontPx": 19, "maxRows": 10, "frameTitle": "Чайная с чатом", "frameAccent": "#f2a6bf", "frameAccent2": "#a34668" }
+    },
+    {
+      "id": "win95", "name": "Окно 95", "icon": "window",
+      "description": "Классическое серое окно с синей строкой заголовка, утопленной лентой и счётчиком реплик.",
+      "settings": { "fontPx": 18, "maxRows": 16, "time": true, "motion": false, "frameTitle": "Чат канала", "frameAccent": "#000080", "frameAccent2": "#c0c0c0" }
+    },
+    {
+      "id": "phosphor", "name": "Фосфор", "icon": "window-terminal",
+      "description": "Зелёный монохромный терминал в корпусе старого ЭЛТ-монитора. Янтарь выделяет обращения к стримеру.",
+      "settings": { "fontPx": 18, "maxRows": 15, "frameTitle": "Терминал чата", "frameAccent": "#9aeaa2", "frameAccent2": "#ffd087" }
+    },
+    {
+      "id": "inferno", "name": "Багровая печать", "icon": "gem",
+      "description": "Угольный картуш с парными рогами, гранатовой печатью и латунными насечками по краям.",
+      "settings": { "fontPx": 20, "maxRows": 10, "frameTitle": "Чертог чата", "frameAccent": "#cb5364", "frameAccent2": "#e2b87d" }
+    },
+    {
+      "id": "camp", "name": "Лесная стоянка", "icon": "tree-pine",
+      "description": "Деревянная вывеска между еловыми ветвями. Фонарь на мгновение загорается, когда зритель обращается к стримеру.",
+      "settings": { "fontPx": 20, "maxRows": 10, "clearCanvas": true, "frameTitle": "У костра", "frameAccent": "#80b18a", "frameAccent2": "#ffd08a", "side": "right", "mention-lamp": true },
+      "controls": [
+        { "key": "side", "label": "Сторона фонаря", "choices": { "left": "Слева", "right": "Справа" } },
+        { "key": "mention-lamp", "label": "Фонарь при обращении" }
+      ]
+    },
+    {
+      "id": "lower-third", "name": "Нижняя треть", "icon": "tv",
+      "description": "Одна реплика в телевизионной плашке у нижнего края кадра. Через 12 секунд кадр освобождается.",
+      "settings": { "fontPx": 23, "maxRows": 1, "ttl": 12, "clearCanvas": true, "frameTitle": "Из чата", "frameAccent": "#304ba8", "frameAccent2": "#dfed81", "side": "left", "label-width": 30 },
+      "controls": [
+        { "key": "side", "label": "Сторона плашки", "choices": { "left": "Слева", "right": "Справа" } },
+        { "key": "label-width", "label": "Ширина ярлыка, %", "min": 22, "max": 48 }
+      ]
+    },
+    {
+      "id": "last-save", "name": "Последний сейв", "icon": "save",
+      "description": "Две последние реплики в окнах JRPG. Пиксельное имя на вкладке, под ним сразу появляется текст.",
+      "settings": { "fontPx": 24, "maxRows": 2, "clearCanvas": true, "frameTitle": "Диалоги отряда", "frameAccent": "#495c99", "frameAccent2": "#f4ce81", "palette": "night", "pixel-size": 3, "message-font": "handjet" },
+      "controls": [
+        { "key": "palette", "label": "Палитра консоли", "choices": { "night": "Ночная", "pocket": "Карманная" } },
+        { "key": "pixel-size", "label": "Шаг пикселя, px", "min": 2, "max": 5 },
+        { "key": "message-font", "label": "Шрифт реплик", "choices": { "handjet": "Handjet", "arcade": "Press Start 2P", "jost": "Jost" } }
+      ]
+    },
+    {
+      "id": "gm-screen", "name": "Ширма мастера", "icon": "dice",
+      "description": "Боковая створка с пергаментом. Цитаты уходят на поля, а рейд получает восковую печать.",
+      "settings": { "fontPx": 19, "maxRows": 12, "frameTitle": "Хроника стола", "frameAccent": "#795433", "frameAccent2": "#a83942", "side": "right", "paper": "light", "quote-side": "left" },
+      "controls": [
+        { "key": "side", "label": "Сторона створки", "choices": { "left": "Слева", "right": "Справа" } },
+        { "key": "paper", "label": "Пергамент", "choices": { "light": "Светлый", "dark": "Тёмный" } },
+        { "key": "quote-side", "label": "Поле для цитат", "choices": { "left": "Слева", "right": "Справа" } }
+      ]
+    },
+    {
+      "id": "side-b", "name": "Сторона Б", "icon": "headphones",
+      "description": "Чат на линованной этикетке аудиокассеты. С приходом новой записи обе катушки делают короткий поворот.",
+      "settings": { "fontPx": 19, "maxRows": 10, "frameTitle": "Эфирная запись", "frameAccent": "#35505a", "frameAccent2": "#f0d7a4", "reel-motion": true },
+      "controls": [
+        { "key": "reel-motion", "label": "Поворот катушек" }
+      ]
+    },
+    {
+      "id": "sketch-margin", "name": "На полях", "icon": "pencil-line",
+      "description": "Лист карандашных заметок с перфорацией. Ники подчёркнуты, у обращения к стримеру двойной штрих.",
+      "settings": { "fontPx": 21, "maxRows": 12, "frameTitle": "Заметки", "frameAccent": "#365888", "frameAccent2": "#f6f1e2", "side": "left" },
+      "controls": [
+        { "key": "side", "label": "Сторона перфорации", "choices": { "left": "Слева", "right": "Справа" } }
+      ]
+    }
+  ]
+}

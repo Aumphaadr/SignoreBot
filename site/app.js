@@ -99,23 +99,30 @@
   document.addEventListener("keydown", (e) => { if (e.key === "Escape" && box) box.classList.remove("open"); });
 
 
-  // Карточки скачивания: определяем ОС посетителя и приглушаем чужие.
+  // Подсвечиваем сборки только для распознанной настольной ОС.
   function detectOs() {
     const p = ((navigator.userAgentData && navigator.userAgentData.platform) || navigator.platform || "").toLowerCase();
     const ua = navigator.userAgent.toLowerCase();
-    if (p.includes("win") || ua.includes("windows")) return "windows";
-    if (p.includes("linux") || ua.includes("linux") || ua.includes("x11")) return "linux";
-    if (p.includes("mac") || ua.includes("mac os")) return "mac";
+    if (navigator.userAgentData?.mobile || /android|iphone|ipad|ipod|cros/.test(ua)) return "";
+    if (p.includes("win") || ua.includes("windows")) return "Windows";
+    if (p.includes("linux") || ua.includes("linux") || ua.includes("x11")) return "Linux";
     return "";
   }
   function enhanceOsCards() {
     const os = detectOs();
     const cards = document.querySelectorAll(".dl .card[data-os]");
     if (!cards.length) return;
-    cards.forEach((c) => c.classList.toggle("other-os", !!os && os !== "mac" && c.dataset.os !== os));
+    cards.forEach((c) => c.classList.toggle("other-os", Boolean(os) && c.dataset.os !== os.toLowerCase()));
     const note = document.getElementById("dl-os-note");
-    if (note) note.textContent = os === "windows" ? "Похоже, у вас Windows — подходящая карточка первая." : os === "linux" ? "Похоже, у вас Linux — подходящие карточки выделены." : "";
+    if (note) note.textContent = os ? `Выделены сборки для ${os}.` : "";
   }
+
+  const wideLessons = window.matchMedia("(min-width: 961px)");
+  function setLessonMenuLayout() {
+    const menu = document.querySelector(".lesson-menu");
+    if (menu) menu.open = wideLessons.matches;
+  }
+  wideLessons.addEventListener("change", setLessonMenuLayout);
 
   // Иконка вкладки задана относительным путём ({{root}}logo.svg), а <head>
   // при переходах не меняется: браузер перезапрашивал её от адреса урока и
@@ -125,6 +132,7 @@
 
   function enhance() {
     enhanceOsCards();
+    setLessonMenuLayout();
   }
   enhance();
 })();

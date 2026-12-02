@@ -91,7 +91,7 @@ function EventEditor({ type, initial, onSave }: { type: string; initial: EventRe
           )}
         </div>
       </div>
-      <ResponseEditor value={e.response} onChange={(response) => setE({ ...e, response })} overlays={config.overlays} variables={meta.vars} />
+      <ResponseEditor value={e.response} onChange={(response) => setE({ ...e, response })} overlays={config.overlays} variables={meta.vars} allowReply={type !== "follow" && !type.startsWith("hypeTrain")} />
     </div>
   );
 }

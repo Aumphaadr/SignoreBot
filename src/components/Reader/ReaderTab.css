@@ -17,11 +17,14 @@
 .reader-feed { overflow-y:auto; height:100%; overscroll-behavior:contain; scrollbar-gutter:stable; overflow-anchor:none; }
 .reader-rows { padding:10px 0 45px; }
 .reader-row { display:flex; gap:9px; align-items:flex-start; padding:9px 12px; border-left:3px solid transparent; position:relative; }
+.reader-row.markable { cursor:pointer; }
 .reader-row.unread { border-left-color:#7067b3; }
-.reader-row.for-us { background:#3b2f1e; border-left-color:#d9a441; }
+.reader-row.for-us { background:#3b2f1e; }
+.reader-row.for-us.unread { border-left-color:#d9a441; }
 .reader-row:hover { background-color:#23262f; }
 .reader-row.for-us:hover { background-color:#453722; }
 .reader-message-body { min-width:0; flex:1; }
+.reader-message-body:focus-visible { outline:2px solid var(--accent); outline-offset:2px; }
 .reader-message { font-size:var(--reader-font-size); line-height:1.6; overflow-wrap:anywhere; white-space:pre-wrap; }
 .reader-nickname { font-weight:600; }
 .reader-time { font-size:12px; color:var(--text-muted); padding-right:8px; }
@@ -35,16 +38,12 @@
 .reader-reply.own { color:#efc375; }
 .reader-event-label { display:flex; gap:6px; align-items:center; font-size:12px; color:#c6b9ec; margin-bottom:3px; }
 .reader-row.event { border-top:1px solid #2a2d35; }
-.reader-tab .reader-read { width:28px; height:28px; flex:0 0 28px; margin-top:2px; padding:3px; border-color:transparent; background:transparent; color:#777382; }
-.reader-tab .reader-read:hover:not(:disabled) { color:#c5b8ff; }
-.reader-tab .reader-read.done { color:#7cad92; }
 .reader-mod-buttons { display:flex; flex:0 0 124px; gap:4px; padding-top:2px; }
 .reader-tab .reader-mod-buttons button { display:inline-flex; align-items:center; justify-content:center; padding:3px; width:28px; height:28px; border-color:transparent; background:#20242c; color:#a8a8b3; }
 .reader-tab .reader-mod-buttons button:hover:not(:disabled) { color:#ffb5ba; border-color:#aa5c65; background:#462b32; }
 .reader-deleted { font-style:italic; color:var(--text-muted); font-size:.9em; }
 .reader-tab .reader-jump { position:absolute; bottom:12px; left:50%; transform:translateX(-50%); white-space:nowrap; background:#4d426f; border-color:#8e7bbb; box-shadow:0 3px 18px #0008; color:#fff; }
 .reader-footer { display:flex; justify-content:space-between; align-items:center; gap:8px; padding:8px 0; font-size:12px; color:var(--text-muted); }
-.reader-info { cursor:help; }
 .reader-compose { display:flex; gap:8px; }
 .reader-compose input { flex:1; }
 .reader-empty { color:var(--text-muted); display:flex; align-items:center; justify-content:center; flex-direction:column; padding:60px 28px; text-align:center; }

@@ -24,7 +24,7 @@ GitHub, в том числе с сайта и из репозитория наб
 | Шрифт | Где | Правообладатель | Лицензия |
 |---|---|---|---|
 | Jost | интерфейс панели и сайт | The Jost Project Authors | [src/assets/fonts/Jost-OFL.txt](src/assets/fonts/Jost-OFL.txt), копия — [docs/fonts/Jost-OFL.txt](docs/fonts/Jost-OFL.txt) |
-| Source Code Pro | логи, переменные и адреса в панели | Adobe (Reserved Font Name «Source») | [src/assets/fonts/SourceCodePro-OFL.txt](src/assets/fonts/SourceCodePro-OFL.txt), [COPYRIGHT](src/assets/fonts/SourceCodePro-COPYRIGHT.txt) |
+| Source Code Pro | логи, переменные и адреса в панели, моноширинный текст в оверлеях | Adobe (Reserved Font Name «Source») | [src-tauri/fonts/SourceCodePro-OFL.txt](src-tauri/fonts/SourceCodePro-OFL.txt), [COPYRIGHT](src-tauri/fonts/SourceCodePro-COPYRIGHT.txt) |
 | Inter | текст на оверлее | The Inter Project Authors | [src-tauri/fonts/Inter-OFL.txt](src-tauri/fonts/Inter-OFL.txt) |
 | Roboto | текст на оверлее | The Roboto Project Authors | [src-tauri/fonts/Roboto-OFL.txt](src-tauri/fonts/Roboto-OFL.txt) |
 | Montserrat | текст на оверлее | The Montserrat Project Authors | [src-tauri/fonts/Montserrat-OFL.txt](src-tauri/fonts/Montserrat-OFL.txt) |
@@ -38,6 +38,7 @@ GitHub, в том числе с сайта и из репозитория наб
 | Lobster | текст на оверлее | The Lobster Project Authors (Reserved Font Name «Lobster») | [src-tauri/fonts/Lobster-OFL.txt](src-tauri/fonts/Lobster-OFL.txt) |
 | Neucha | текст на оверлее | Jovanny Lemonad | [src-tauri/fonts/Neucha-OFL.txt](src-tauri/fonts/Neucha-OFL.txt) |
 | Handjet | текст на оверлее | The Handjet Project Authors | [src-tauri/fonts/Handjet-OFL.txt](src-tauri/fonts/Handjet-OFL.txt) |
+| Press Start 2P | текст на оверлее | The Press Start 2P Project Authors (Reserved Font Name «Press Start 2P») | [src-tauri/fonts/PressStart2P-OFL.txt](src-tauri/fonts/PressStart2P-OFL.txt) |
 | Rubik Mono One | текст на оверлее | Hubert and Fischer | [src-tauri/fonts/RubikMonoOne-OFL.txt](src-tauri/fonts/RubikMonoOne-OFL.txt) |
 
 Шрифты для текста на оверлее встроены в приложение и отдаются странице оверлея с
@@ -111,6 +112,7 @@ svgo и другие из `devDependencies`) к пользователю не у
 | axum | 0.8.9 | MIT |
 | base64 | 0.22.1 | Apache-2.0 OR MIT |
 | chrono | 0.4.45 | Apache-2.0 OR MIT |
+| color_quant | 1.1.0 | MIT |
 | futures-util | 0.3.34 | Apache-2.0 OR MIT |
 | gtk | 0.18.2 | MIT |
 | image | 0.25.10 | Apache-2.0 OR MIT |
@@ -122,6 +124,7 @@ svgo и другие из `devDependencies`) к пользователю не у
 | obws | 0.14.0 | MIT |
 | open | 5.4.3 | MIT |
 | parking_lot | 0.12.5 | Apache-2.0 OR MIT |
+| png | 0.18.1 | Apache-2.0 OR MIT |
 | rand | 0.8.8 | Apache-2.0 OR MIT |
 | regex | 1.13.1 | Apache-2.0 OR MIT |
 | reqwest | 0.12.28 | Apache-2.0 OR MIT |

@@ -4,6 +4,8 @@
   margin-bottom: 16px;
 }
 
+.rewards-header .list-sort { margin-top: 16px; }
+
 .eventsub-status-bar {
   display: flex;
   align-items: center;

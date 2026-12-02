@@ -7,8 +7,9 @@ import ChatEditor from "./ChatEditor";
 import MediaEditor from "./MediaEditor";
 import "./ResponseEditor.css";
 
-export default function ResponseEditor({ value, onChange, overlays, variables = [], extraTab }: {
+export default function ResponseEditor({ value, onChange, overlays, variables = [], allowReply = true, extraTab }: {
   value: Response; onChange: (r: Response) => void; overlays: Overlay[]; variables?: string[];
+  allowReply?: boolean;
   extraTab?: { label: ReactNode; content: ReactNode };
 }) {
   const [tab, setTab] = useState<"chat" | "media" | "extra">("chat");
@@ -32,7 +33,7 @@ export default function ResponseEditor({ value, onChange, overlays, variables = 
         {extraTab && <button className={`response-tab ${tab === "extra" ? "active" : ""}`} onClick={() => setTab("extra")}>{extraTab.label}</button>}
       </div>
       <div className="response-content">
-        {tab === "chat" && <ChatEditor value={value.chat} onChange={(chat) => onChange({ ...value, chat })} variables={variables} />}
+        {tab === "chat" && <ChatEditor value={value.chat} onChange={(chat) => onChange({ ...value, chat })} variables={variables} allowReply={allowReply} />}
         {tab === "media" && <MediaEditor value={value.media} onChange={(media) => onChange({ ...value, media })} overlays={overlays} />}
         {tab === "extra" && extraTab?.content}
       </div>

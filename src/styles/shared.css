@@ -85,6 +85,25 @@
   margin-bottom: 24px;
 }
 
+.list-sort-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+}
+
+.list-sort {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
+.list-sort select { width: auto; }
+
 .commands-header h2,
 .events-header h2,
 .rewards-header h2,

@@ -4,7 +4,9 @@
 use super::accounts::AuthManager;
 use super::helix::Helix;
 use crate::secrets::AccountKind;
+use chrono::{DateTime, Utc};
 use futures_util::{SinkExt, StreamExt};
+use serde::Deserialize;
 use serde_json::Value;
 use std::collections::VecDeque;
 use std::sync::Arc;
@@ -25,6 +27,7 @@ pub struct ChatMessage {
     pub user_login: String,
     pub user_name: String,
     pub text: String,
+    pub is_announcement: bool,
     pub is_broadcaster: bool,
     pub is_moderator: bool,
     pub is_vip: bool,
@@ -58,23 +61,37 @@ impl ChatMessage {
     }
 }
 
+#[derive(Debug, Clone, Deserialize)]
+pub struct ShoutoutCreated {
+    pub broadcaster_user_id: String,
+    pub moderator_user_id: String,
+    pub moderator_user_login: String,
+    pub to_broadcaster_user_id: String,
+    pub to_broadcaster_user_login: String,
+    pub started_at: DateTime<Utc>,
+    pub cooldown_ends_at: DateTime<Utc>,
+    pub target_cooldown_ends_at: DateTime<Utc>,
+}
+
 #[derive(Debug, Clone)]
 pub enum TwitchEvent {
     Chat(ChatMessage),
+    ChatOrigin { key: ReplyKey, message_id: String },
     /// Пользователь проявился на канале; логин для авто-шатаута независимо от текста.
     Activity { user_login: String },
-    Redemption { redemption_id: String, reward_id: String, reward_title: String, user_name: String, user_input: String },
+    Redemption { redemption_id: String, reward_id: String, reward_title: String, user_name: String, user_id: String, user_input: String },
     /// Погашение закрыто (стример/модератор/бот): status = fulfilled | canceled.
     RedemptionUpdate { redemption_id: String, reward_id: String, status: String },
     /// Награда на канале создана/изменена/удалена — панели пора перечитать список.
     RewardChanged { reward_id: String, title: String, removed: bool },
     Follow { user_name: String, user_id: String },
     Subscribe { user_name: String, user_id: String, tier: String, is_gift: bool },
-    Resub { user_name: String, tier: String, months: u64, streak_months: u64, message: String },
-    GiftSub { user_name: String, tier: String, total: u64, is_anonymous: bool },
+    Resub { user_name: String, user_id: String, tier: String, months: u64, streak_months: u64, message: String },
+    GiftSub { user_name: String, user_id: String, tier: String, total: u64, is_anonymous: bool },
     Cheer { user_name: String, user_id: String, bits: u64, message: String, is_anonymous: bool },
-    Raid { from_name: String, from_id: String, viewers: u64 },
-    WatchStreak { user_name: String, user_id: String, streak_count: u64, points: u64, system_message: String, message: String },
+    Raid { from_name: String, from_login: String, from_id: String, viewers: u64 },
+    ShoutoutCreated(ShoutoutCreated),
+    WatchStreak { user_name: String, user_id: String, streak_count: u64, points: u64, system_message: String, message: String, message_id: String },
     /// Хайповоз начался (уровень 1). `top_*` — лучший вкладчик на этот момент.
     HypeTrainBegin { id: String, level: u64, total: u64, progress: u64, goal: u64, top_user: String, top_type: String, top_total: u64 },
     /// Вклад в хайповоз; уровень мог вырасти — движок сам замечает переход.
@@ -150,6 +167,7 @@ fn chat_message(ev: &Value) -> ChatMessage {
         user_login: s(ev, "chatter_user_login"),
         user_name: name_or_login(ev, "chatter_user_name", "chatter_user_login"),
         text: ev.get("message").map(|m| s(m, "text")).unwrap_or_default(),
+        is_announcement: matches!(s(ev, "notice_type").as_str(), "announcement" | "shared_chat_announcement"),
         is_broadcaster,
         is_moderator,
         is_vip,
@@ -160,6 +178,46 @@ fn chat_message(ev: &Value) -> ChatMessage {
             user_name: s(r, "parent_user_name"),
         }),
     }
+}
+
+/// Only matching event types, Twitch user IDs and event details can identify a reply.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub enum ReplyKey {
+    Reward { user: String, reward: String, input: String },
+    Cheer { user: String, bits: u64 },
+    Sub { user: String, tier: String },
+    Resub { user: String, tier: String, months: u64, text: String },
+    Gift { user: String, tier: String, total: u64 },
+    Raid { user: String, viewers: u64 },
+}
+
+impl ReplyKey {
+    pub fn reward(reward: &str, user: &str, input: &str) -> Option<Self> {
+        if reward.is_empty() || user.is_empty() || input.is_empty() { return None; }
+        Some(Self::Reward { user: user.into(), reward: reward.into(), input: input.into() })
+    }
+}
+
+fn chat_origin(topic: &str, ev: &Value) -> Option<TwitchEvent> {
+    let message_id = s(ev, "message_id");
+    if message_id.is_empty() || b(ev, "chatter_is_anonymous") || !s(ev, "source_broadcaster_user_id").is_empty() { return None; }
+    let user = s(ev, "chatter_user_id");
+    let notice = s(ev, "notice_type");
+    let data = &ev[&notice];
+    let key = match (topic, notice.as_str()) {
+        ("channel.chat.message", _) if !user.is_empty() && u(&ev["cheer"], "bits") > 0 =>
+            ReplyKey::Cheer { user, bits: u(&ev["cheer"], "bits") },
+        ("channel.chat.notification", "raid") if !s(data, "user_id").is_empty() =>
+            ReplyKey::Raid { user: s(data, "user_id"), viewers: u(data, "viewer_count") },
+        ("channel.chat.notification", _) if user.is_empty() => return None,
+        ("channel.chat.notification", "sub") => ReplyKey::Sub { user, tier: tier_name(&s(data, "sub_tier")) },
+        ("channel.chat.notification", "resub") => ReplyKey::Resub { user, tier: tier_name(&s(data, "sub_tier")), months: u(data, "cumulative_months"), text: s(&ev["message"], "text") },
+        ("channel.chat.notification", "community_sub_gift") => ReplyKey::Gift { user, tier: tier_name(&s(data, "sub_tier")), total: u(data, "total") },
+        ("channel.chat.notification", "sub_gift") if s(data, "community_gift_id").is_empty() =>
+            ReplyKey::Gift { user, tier: tier_name(&s(data, "sub_tier")), total: 1 },
+        _ => return None,
+    };
+    Some(TwitchEvent::ChatOrigin { key, message_id })
 }
 
 /// Одно уведомление может содержать и событие канала, и сообщение зрителя.
@@ -177,6 +235,7 @@ pub fn parse_notifications(sub_type: &str, ev: &Value) -> Vec<TwitchEvent> {
         _ => String::new(),
     };
     let mut events = Vec::new();
+    events.extend(chat_origin(sub_type, ev));
     if !user_login.trim().is_empty() {
         events.push(TwitchEvent::Activity { user_login });
     }
@@ -204,6 +263,7 @@ pub fn parse_notification(sub_type: &str, ev: &Value) -> Option<TwitchEvent> {
         "channel.channel_points_custom_reward_redemption.add" => {
             let reward = ev.get("reward").cloned().unwrap_or(Value::Null);
             TwitchEvent::Redemption {
+                user_id: s(ev, "user_id"),
                 redemption_id: s(ev, "id"),
                 reward_id: s(&reward, "id"),
                 reward_title: s(&reward, "title"),
@@ -219,6 +279,7 @@ pub fn parse_notification(sub_type: &str, ev: &Value) -> Option<TwitchEvent> {
             is_gift: b(ev, "is_gift"),
         },
         "channel.subscription.message" => TwitchEvent::Resub {
+            user_id: s(ev, "user_id"),
             user_name: s(ev, "user_name"),
             tier: tier_name(&s(ev, "tier")),
             months: u(ev, "cumulative_months").max(1),
@@ -229,6 +290,7 @@ pub fn parse_notification(sub_type: &str, ev: &Value) -> Option<TwitchEvent> {
             let anon = b(ev, "is_anonymous");
             let name = s(ev, "user_name");
             TwitchEvent::GiftSub {
+                user_id: s(ev, "user_id"),
                 user_name: if anon || name.is_empty() { "Аноним".into() } else { name },
                 tier: tier_name(&s(ev, "tier")),
                 total: u(ev, "total"),
@@ -258,8 +320,10 @@ pub fn parse_notification(sub_type: &str, ev: &Value) -> Option<TwitchEvent> {
             let (top_user, top_type, top_total) = top_contribution(ev);
             TwitchEvent::HypeTrainEnd { id: s(ev, "id"), level: u(ev, "level"), total: u(ev, "total"), top_user, top_type, top_total }
         }
+        "channel.shoutout.create" => TwitchEvent::ShoutoutCreated(serde_json::from_value(ev.clone()).ok()?),
         "channel.raid" => TwitchEvent::Raid {
             from_name: s(ev, "from_broadcaster_user_name"),
+            from_login: name_or_login(ev, "from_broadcaster_user_login", "from_broadcaster_user_name"),
             from_id: s(ev, "from_broadcaster_user_id"),
             viewers: u(ev, "viewers"),
         },
@@ -269,9 +333,12 @@ pub fn parse_notification(sub_type: &str, ev: &Value) -> Option<TwitchEvent> {
             }
             let ws = ev.get("watch_streak").cloned().unwrap_or(Value::Null);
             let name = s(ev, "chatter_user_name");
+            let user_id = s(ev, "chatter_user_id");
+            let local_viewer = !user_id.is_empty() && !b(ev, "chatter_is_anonymous") && s(ev, "source_broadcaster_user_id").is_empty();
             TwitchEvent::WatchStreak {
+                message_id: if local_viewer { s(ev, "message_id") } else { String::new() },
                 user_name: if name.is_empty() { s(ev, "chatter_user_login") } else { name },
-                user_id: s(ev, "chatter_user_id"),
+                user_id,
                 streak_count: u(&ws, "streak_count"),
                 points: u(&ws, "channel_points_awarded"),
                 system_message: s(ev, "system_message"),
@@ -375,6 +442,7 @@ fn subscriptions(bid: &str) -> Vec<SubSpec> {
         SubSpec { scope: None, fallback_version: None, kind: "channel.channel_points_custom_reward.update", version: "1", condition: bc.clone() },
         SubSpec { scope: None, fallback_version: None, kind: "channel.channel_points_custom_reward.remove", version: "1", condition: bc.clone() },
         SubSpec { scope: None, fallback_version: None, kind: "channel.follow", version: "2", condition: serde_json::json!({ "broadcaster_user_id": bid, "moderator_user_id": bid }) },
+        SubSpec { scope: None, fallback_version: None, kind: "channel.shoutout.create", version: "1", condition: serde_json::json!({ "broadcaster_user_id": bid, "moderator_user_id": bid }) },
         SubSpec { scope: None, fallback_version: None, kind: "channel.subscribe", version: "1", condition: bc.clone() },
         SubSpec { scope: None, fallback_version: None, kind: "channel.subscription.message", version: "1", condition: bc.clone() },
         SubSpec { scope: None, fallback_version: None, kind: "channel.subscription.gift", version: "1", condition: bc.clone() },
@@ -566,6 +634,13 @@ pub async fn run_session(p: SessionParams) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn subscribes_to_outgoing_shoutouts_as_the_broadcaster() {
+        let spec = subscriptions("host").into_iter().find(|s| s.kind == "channel.shoutout.create").unwrap();
+        assert_eq!(spec.version, "1");
+        assert_eq!(spec.condition, serde_json::json!({"broadcaster_user_id":"host", "moderator_user_id":"host"}));
+    }
 
     #[test]
     fn parses_chat_message() {

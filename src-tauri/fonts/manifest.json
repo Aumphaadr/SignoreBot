@@ -166,6 +166,29 @@
   "license": "Handjet-OFL.txt"
  },
  {
+  "family": "Press Start 2P",
+  "label": "Press Start 2P",
+  "faces": [
+   {
+    "file": "PressStart2P-Regular.ttf",
+    "weight": "400",
+    "style": "normal"
+   }
+  ],
+  "license": "PressStart2P-OFL.txt"
+ },
+ {
+  "family": "Source Code Pro",
+  "label": "Source Code Pro",
+  "faces": [
+   { "file": "SourceCodePro-Regular.woff2", "weight": "400", "style": "normal" },
+   { "file": "SourceCodePro-Semibold.woff2", "weight": "600", "style": "normal" },
+   { "file": "SourceCodePro-Bold.woff2", "weight": "700", "style": "normal" },
+   { "file": "SourceCodePro-It.woff2", "weight": "400", "style": "italic" }
+  ],
+  "license": "SourceCodePro-OFL.txt"
+ },
+ {
   "family": "Rubik Mono One",
   "label": "Rubik Mono One",
   "faces": [

@@ -7,6 +7,8 @@ import { defaultPeriodic, formatInterval } from "../../api/defaults";
 import { useAppState } from "../../state/AppState";
 import { reactionBadge } from "../Commands/CommandsTab";
 import Modal, { ModalActions } from "../Common/Modal";
+import ListSort, { useListSort } from "../Common/ListSort";
+import { periodicSortOptions, sortPeriodicEvents } from "../Common/listSorting";
 import ResponseEditor from "../Common/ResponseEditor";
 import { useNotification, NOTIFICATION_TYPES } from "../Notification";
 import Tooltip from "../Tooltip";
@@ -165,7 +167,7 @@ function PeriodicEditor({ initial, isNew, onSave }: { initial: PeriodicEvent; is
           <Tooltip text="Один раз при старте, затем по сетке. Сохранение настроек не вызывает срабатывания." />
         </label>
       </div>
-      <ResponseEditor value={e.response} onChange={(response) => setE({ ...e, response })} overlays={config.overlays} />
+      <ResponseEditor value={e.response} onChange={(response) => setE({ ...e, response })} overlays={config.overlays} allowReply={false} />
     </div>
   );
 }
@@ -176,6 +178,8 @@ export default function PeriodicTab() {
   const { config, setSection, status } = useAppState();
   const { showNotification, showConfirm } = useNotification();
   const events = config.periodicEvents;
+  const sort = useListSort("sb.periodicSort", periodicSortOptions);
+  const visibleEvents = useMemo(() => sortPeriodicEvents(events, sort.value), [events, sort.value]);
   const [editing, setEditing] = useState<{ ev: PeriodicEvent; isNew: boolean } | null>(null);
   const [timers, setTimers] = useState<TimerStatus[]>([]);
 
@@ -205,13 +209,14 @@ export default function PeriodicTab() {
       <div className="periodic-header">
         <h2><Icon name="clock" /> Периодические события</h2>
         <p className="periodic-description">События, срабатывающие автоматически через равные промежутки времени.{!status?.running && " Таймеры работают, когда бот запущен (оба аккаунта авторизованы)."}</p>
-        <div className="periodic-header-actions">
+        <div className="list-sort-toolbar">
           <button onClick={() => setEditing({ ev: defaultPeriodic(), isNew: true })} className="create-periodic-btn"><Icon name="plus"  /> Создать событие</button>
+          {events.length > 1 && <ListSort {...sort} />}
         </div>
       </div>
       <div className="periodic-list">
         {events.length === 0 && <div className="empty-periodic"><p><Icon name="inbox" /> Периодических событий нет</p><p className="hint">Нажмите «Создать событие»</p></div>}
-        {events.map((ev) => {
+        {visibleEvents.map((ev) => {
           const ov = ev.response.media.enabled && ev.response.media.overlay ? config.overlays.find((o) => o.id === ev.response.media.overlay) : null;
           const t = timers.find((x) => x.id === ev.id);
           return (

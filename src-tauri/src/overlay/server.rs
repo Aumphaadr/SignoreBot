@@ -27,12 +27,13 @@ pub const OVERLAY_SW: &str = include_str!("../../overlay/overlay-sw.js");
 /// Страница оверлея со встроенным общим CSS.
 pub fn overlay_html() -> &'static str {
     static HTML: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    HTML.get_or_init(|| OVERLAY_HTML_TEMPLATE.replace("/*__SHARED_CSS__*/", &format!("{}\n{}", super::fonts_gen::FONT_FACE_CSS, OVERLAY_CSS)))
+    HTML.get_or_init(|| OVERLAY_HTML_TEMPLATE.replace("/*__CHAT_HOST__*/", include_str!("../../overlay/chat/host.js")).replace("/*__SHARED_CSS__*/", &format!("{}\n{}", super::fonts_gen::FONT_FACE_CSS, OVERLAY_CSS)))
 }
 
 #[derive(Clone)]
 pub struct ServerState {
     pub config: SharedConfig,
+    pub reader: std::sync::Arc<crate::chat::ChatHub>,
     pub hub: OverlayHub,
     pub media_dir: PathBuf,
     pub start_time: i64,
@@ -103,11 +104,15 @@ async fn overlay_info(State(st): State<ServerState>, Path(path): Path<String>, Q
 /// Встроенные шрифты для текста на оверлее. Без ключа: файлы открытые (OFL),
 /// а @font-face в странице не может подставить ключ.
 async fn font_file(Path(file): Path<String>) -> Response {
-    let Some((_, bytes)) = super::fonts_gen::FONTS.iter().find(|(n, _)| *n == file) else {
+    let Some(font) = super::fonts_gen::FONTS.iter().find(|font| font.file == file) else {
         return (StatusCode::NOT_FOUND, "шрифт не найден").into_response();
     };
-    let mime = if file.ends_with(".otf") { "font/otf" } else { "font/ttf" };
-    ([(header::CONTENT_TYPE, HeaderValue::from_static(mime)), (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable")), (header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"))], *bytes).into_response()
+    let mime = match file.rsplit('.').next() {
+        Some("woff2") => "font/woff2",
+        Some("otf") => "font/otf",
+        _ => "font/ttf",
+    };
+    ([(header::CONTENT_TYPE, HeaderValue::from_static(mime)), (header::CACHE_CONTROL, HeaderValue::from_static("public, max-age=31536000, immutable")), (header::ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"))], font.bytes).into_response()
 }
 
 async fn media(State(st): State<ServerState>, Path(file): Path<String>, Query(q): Query<KeyQuery>, req: axum::extract::Request) -> Response {
@@ -150,13 +155,16 @@ async fn ws_upgrade(
         return forbidden();
     }
     let path = q.path.clone();
-    if path.is_empty() || st.config.read().overlay_by_path(&path).is_none() {
+    let overlay_id = st.config.read().overlay_by_path(&path).map(|o| o.id.clone());
+    let Some(overlay_id) = overlay_id else {
         return (StatusCode::NOT_FOUND, "оверлей не найден").into_response();
-    }
-    ws.on_upgrade(move |socket| ws_session(st, socket, path, addr.ip().to_string()))
+    };
+    ws.on_upgrade(move |socket| ws_session(st, socket, path, overlay_id, q.key, addr.ip().to_string()))
 }
 
-async fn ws_session(st: ServerState, mut socket: WebSocket, path: String, remote: String) {
+async fn ws_session(st: ServerState, mut socket: WebSocket, path: String, overlay_id: String, key: String, remote: String) {
+    let mut config_changes = st.hub.config_changed.subscribe();
+    let mut chat_changes = st.reader.subscribe_overlay();
     let (id, mut rx) = st.hub.connect(&path, remote);
     // Настройки оверлея — первым сообщением.
     let settings = st.config.read().overlay_settings.clone();
@@ -165,14 +173,36 @@ async fn ws_session(st: ServerState, mut socket: WebSocket, path: String, remote
         st.hub.disconnect(id);
         return;
     }
+    let mut layer = None;
+    config_changes.mark_changed();
     loop {
         tokio::select! {
+            biased;
+            _ = config_changes.changed() => {
+                let next = {
+                    let cfg = st.config.read();
+                    if cfg.network.overlay_key != key || !cfg.overlay_by_path(&path).is_some_and(|o| o.id == overlay_id) { break; }
+                    super::chat::resolve(&cfg, &overlay_id)
+                };
+                if layer != next {
+                    layer = next;
+                    chat_changes.borrow_and_update();
+                    let data = super::chat::configure(&overlay_id, layer.as_ref(), &st.reader);
+                    if socket.send(Message::Text(data.to_string().into())).await.is_err() { break; }
+                }
+            }
             out = rx.recv() => {
                 match out {
                     Some(text) => {
                         if socket.send(Message::Text(text.into())).await.is_err() { break; }
                     }
                     None => break,
+                }
+            }
+            _ = chat_changes.changed(), if layer.is_some() => {
+                if let Some((_, style)) = &layer {
+                    let data = serde_json::json!({"command":"chatRows","snapshot":st.reader.overlay_snapshot(&overlay_id, style)});
+                    if socket.send(Message::Text(data.to_string().into())).await.is_err() { break; }
                 }
             }
             inc = socket.recv() => {
@@ -191,6 +221,8 @@ pub fn router(state: ServerState) -> Router {
     Router::new()
         .route("/", get(|| async { "SignoreBot overlay server" }))
         .route("/overlay/{path}", get(overlay_page))
+        .route("/chat-frame", get(super::chat::frame))
+        .route("/chat-preset/{id}", get(super::chat::preset_frame))
         .route("/overlay-sw.js", get(overlay_sw))
         .route("/media/{file}", get(media))
         .route("/fonts/{file}", get(font_file))

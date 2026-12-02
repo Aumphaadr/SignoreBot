@@ -1,0 +1,52 @@
+/* Шаг растра меняет фактуру стекла. Растр лежит под буквами. */
+#chat {
+  --raster-step: 4px;
+  --bezel: #28352d;
+  --glass: #07160e;
+  --phosphor: color-mix(in srgb, var(--frame-accent-on-dark) 70%, #e0ffde);
+  display: grid; grid-template: auto minmax(0, 1fr) 12px / minmax(0, 1fr); gap: 5px;
+  padding: 8px 12px 6px; border: 2px solid #536154; border-radius: 22px;
+  box-shadow: inset 0 2px 0 #738072, inset 0 -3px 0 #131d17;
+  background: var(--bezel); color: var(--phosphor);
+  font: 520 var(--font-size)/1.32 "Source Code Pro", monospace;
+}
+.bezel-head, .bezel-foot { display: flex; align-items: center; gap: 9px; padding-inline: 5px; }
+.bezel-head strong { font: bold 14px/1.35 "Source Code Pro", monospace; color: #e6ecdc; letter-spacing: .07em; text-transform: uppercase; }
+.lamp {
+  flex: 0 0 9px; height: 9px; border-radius: 50%; background: var(--frame-accent-2);
+  border: 1px solid #101e17; box-shadow: 0 0 3px var(--frame-accent-2);
+}
+.vents {
+  width: 43px; height: 7px; margin-inline-start: auto;
+  background: repeating-linear-gradient(90deg, #121b15 0 2px, #657065 2px 3px, transparent 3px 6px);
+}
+.tube {
+  border: 2px solid #0b130d; border-radius: 15px;
+  background: radial-gradient(ellipse at 50% 95%, #102c1b, var(--glass) 80%);
+}
+#chat[data-ornaments="true"][data-clear-canvas="false"] .tube::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background: repeating-linear-gradient(0deg, transparent 0 calc(var(--raster-step) - 1px), rgb(0 0 0 / 24%) 0 var(--raster-step));
+}
+#log { inset-inline: 11px; gap: 2px; }
+.terminal-line { padding: .13em 0; }
+.prompt::before { content: "> "; color: var(--frame-accent-on-dark); font-weight: bold; }
+.terminal-line [data-slot="name"] { color: var(--frame-accent-on-dark); }
+.terminal-line [data-slot="name"]::after { content: ":"; }
+.terminal-line time, .quote { color: color-mix(in srgb, var(--frame-accent-on-dark) 72%, #9daea1); font-size: .79em; }
+.event, .quote { display: block; }
+.event, .mention.to-host { color: var(--frame-accent-2-on-dark); }
+.event { font-size: .85em; }
+.event::before { content: "+ "; }
+.mention { color: var(--phosphor); text-decoration: underline dotted; }
+.bezel-foot { justify-content: flex-end; gap: 6px; }
+.bezel-foot .vents { margin: 0 auto 0 0; width: 66px; }
+.dial {
+  width: 10px; height: 10px; border: 1px solid #101a12; border-radius: 50%;
+  background: linear-gradient(130deg, #6b766b 42%, #273329 43% 55%, #607162 56%);
+}
+#chat[data-clear-canvas="true"], #chat[data-clear-canvas="true"] .tube { background: transparent; }
+#chat[data-clear-canvas="true"] .terminal-line { background: rgb(5 19 11 / 93%); }
+#chat[data-clear-canvas="true"] .bezel-head { background: var(--bezel); }
+#chat[data-motion="true"] .arriving { animation: phosphor-in .16s ease-out; }
+@keyframes phosphor-in { from { opacity: 0; } }

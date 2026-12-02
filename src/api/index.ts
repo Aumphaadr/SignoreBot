@@ -48,6 +48,9 @@ export type ChangedWhat =
 export const api = {
   rewardImagesSave: (id: string, directory: string) => invoke<string>("reward_images_save", { id, directory }),
   chatReaderSend: (text: string) => invoke<void>("chat_reader_send", { text }),
+  chatOverlayTest: (overlayId: string, test: { style: import("./generated/config").ChatStyle; width: number; height: number; rows: unknown[]; assets: Record<string, { image: string }> } | null) =>
+    invoke<void>("chat_overlay_test", { overlayId, test }),
+  chatOverlayCatalog: () => invoke<import("./generated/config").ChatStyle[]>("chat_overlay_catalog"),
   chatHistory: () => invoke<import("./generated/api").ChatHistory>("chat_history"),
   chatMark: (generation: number, ids: string[], read: boolean) => invoke<void>("chat_mark", { generation, ids, read }),
   chatBadges: () => invoke<import("./generated/api").BadgeSet[]>("chat_badges"),

@@ -2,26 +2,29 @@
 //! исполнение реакций (чат + медиа).
 
 pub mod banwords;
+pub mod delivery;
+#[cfg(test)]
+mod delivery_tests;
 pub mod message;
 pub mod periodic;
 pub mod shoutout;
 
-use crate::config::{Config, QueueMode, Response, SharedConfig};
+use crate::config::{ChatDelivery, ChatResponse, Config, QueueMode, Response, SharedConfig};
 use crate::overlay::hub::OverlayHub;
 use crate::secrets::AccountKind;
 use crate::twitch::accounts::AuthManager;
-use crate::twitch::eventsub::{ChatMessage, Deduper, TwitchEvent};
+use crate::twitch::eventsub::{ChatMessage, Deduper, ReplyKey, TwitchEvent};
 use crate::twitch::helix::{Helix, HelixError};
+use delivery::{ChatSend, Outbox, ReplyMatch, ReplyTarget};
 use message::{render, RenderCtx};
 use parking_lot::Mutex;
 use serde::Serialize;
-use std::collections::{BTreeMap, HashMap, HashSet, VecDeque};
+use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 use tokio::sync::broadcast;
 
-const REWARD_EVENT_TTL: Duration = Duration::from_secs(30);
-const REWARD_CROSS_SOURCE_TTL: Duration = Duration::from_secs(5);
+const REWARD_EVENT_TTL: Duration = Duration::from_secs(600);
 const VIEWERS_TTL: Duration = Duration::from_secs(60);
 const MAX_RECENT_CHATTERS: usize = 200;
 
@@ -106,9 +109,16 @@ pub enum RewardSource {
 #[derive(Default)]
 struct RewardDedup {
     by_event: HashMap<String, Instant>,
-    /// Отпечаток «награда + зритель + текст» → когда, через какие источники,
-    /// чем закончилось выполнение (нужно, если чат опередил EventSub).
-    by_fingerprint: HashMap<String, (Instant, HashSet<RewardSource>, Option<RewardOutcome>)>,
+    unmatched: HashMap<(String, String, String), VecDeque<RewardHalf>>,
+}
+
+type RewardRun = Arc<tokio::sync::OnceCell<Option<RewardOutcome>>>;
+
+#[derive(Clone)]
+struct RewardHalf {
+    at: Instant,
+    source: RewardSource,
+    outcome: RewardRun,
 }
 
 /// Есть что показать на оверлее: файл или хотя бы текст (алерт без файла).
@@ -152,18 +162,10 @@ impl SetDeck {
 /// Итог выполнения реакции на награду — для учёта погашения.
 #[derive(Debug, Clone)]
 struct RewardOutcome {
+    reward: crate::config::Reward,
     media_unavailable: bool,
     unavailable_overlays: Vec<String>,
     media_sent: bool,
-}
-
-/// Результат проверки на дубликат награды.
-enum RewardDup {
-    No,
-    /// Тот же id погашения уже обработан.
-    SameEvent,
-    /// Та же награда уже пришла через другой источник; исход — если известен.
-    CrossSource { via: &'static str, outcome: Option<RewardOutcome> },
 }
 
 #[derive(Default)]
@@ -184,8 +186,8 @@ pub struct ActionCtx {
     pub label: String,
     /// Логин для антиспама медиа (None — не применять).
     pub antispam_user: Option<String>,
-    /// Id сообщения чата, на которое отвечать реплаем (None — обычное сообщение).
-    pub reply_to: Option<String>,
+    /// Исходная реплика или данные события для поиска её в чате.
+    pub reply_to: Option<ReplyTarget>,
 }
 
 pub struct Engine {
@@ -196,7 +198,7 @@ pub struct Engine {
     pub hub: OverlayHub,
     pub shoutout: shoutout::ShoutoutQueue,
     deleted_log: std::path::PathBuf,
-    ids: Mutex<Option<Ids>>,
+    outbox: Mutex<Option<Arc<Outbox>>>,
     banwords: Mutex<Arc<banwords::Matcher>>,
     rewards: Mutex<RewardDedup>,
     /// Один message_id может прийти и в chat.message, и в chat.notification.
@@ -237,7 +239,7 @@ impl Engine {
             hub,
             shoutout: shoutout::ShoutoutQueue::new(),
             deleted_log,
-            ids: Mutex::new(None),
+            outbox: Mutex::new(None),
             banwords: Mutex::new(Arc::new(matcher)),
             rewards: Mutex::new(RewardDedup::default()),
             chat_ids: Mutex::new(Deduper::new()),
@@ -304,12 +306,19 @@ impl Engine {
         }
     }
 
-    pub fn set_ids(&self, ids: Option<Ids>) {
-        *self.ids.lock() = ids;
+    pub fn set_ids(self: &Arc<Self>, ids: Option<Ids>) {
+        let mut outbox = self.outbox.lock();
+        if let Some(old) = outbox.take() { old.stop(); }
+        self.shoutout.set_channel(ids.as_ref().map(|ids| ids.broadcaster_id.as_str()));
+        *self.rewards.lock() = RewardDedup::default();
+        self.sent_ids.lock().clear();
+        *self.chat_ids.lock() = Deduper::new();
+        *outbox = ids.map(|ids| Outbox::new(self, ids));
     }
     pub fn ids(&self) -> Option<Ids> {
-        self.ids.lock().clone()
+        self.outbox.lock().as_ref().map(|o| o.ids.clone())
     }
+
     pub fn eventsub_status(&self) -> EventSubStatus {
         self.eventsub.lock().clone()
     }
@@ -399,12 +408,24 @@ impl Engine {
             tracing::warn!(target: "signorebot::chat", "Чат недоступен (аккаунты не готовы), сообщение не отправлено");
             return false;
         };
-        self.in_flight.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
-        let result = self.helix.send_chat_message(AccountKind::Bot, &ids.broadcaster_id, &ids.bot_id, text, reply_to).await;
+        self.say_in(&ids, text, reply_to).await
+    }
+
+    async fn say_in(&self, ids: &Ids, text: &str, reply_to: Option<&str>) -> bool {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        struct Flight<'a>(&'a AtomicUsize);
+        impl Drop for Flight<'_> { fn drop(&mut self) { self.0.fetch_sub(1, Ordering::SeqCst); } }
+        self.in_flight.fetch_add(1, Ordering::SeqCst);
+        let _flight = Flight(&self.in_flight);
+        let send = |parent| self.helix.send_chat_message(AccountKind::Bot, &ids.broadcaster_id, &ids.bot_id, text, parent);
+        let mut result = send(reply_to).await;
+        if reply_to.is_some() && crate::twitch::helix::rejected_reply_parent(&result) {
+            tracing::info!(target: "signorebot::chat", "Исходное сообщение недоступно, отправляем текст в общий чат");
+            result = send(None).await;
+        }
         if let Ok(r) = &result {
             self.remember_sent(&r.message_id);
         }
-        self.in_flight.fetch_sub(1, std::sync::atomic::Ordering::SeqCst);
         match result {
             Ok(r) if r.is_sent => {
                 tracing::info!(target: "signorebot::chat", "Чат: {text}");
@@ -436,8 +457,16 @@ impl Engine {
     /// `queue = false` — медиа для неподключённого оверлея не откладывать
     /// (награда с возвратом баллов: зритель получит баллы, а не медиа позже).
     pub async fn execute_full_opt(&self, response: &Response, ctx: &ActionCtx, queue: bool) -> ExecOutcome {
+        let (mut out, delivery) = self.start_response(response, ctx, queue).await;
+        out.chat_sent = delivery.confirmed().await;
+        out
+    }
+
+    /// Автоматические реакции не задерживают EventSub до прихода чатного ID или очереди объявлений.
+    async fn start_response(&self, response: &Response, ctx: &ActionCtx, queue: bool) -> (ExecOutcome, ChatSend) {
         let mut out = ExecOutcome::default();
-        let mut chat_sent = false;
+        let mut delivery = ChatSend::Complete(false);
+        let mut matched_parent = None;
         let mut media_sent = false;
 
         if response.chat.enabled && !response.chat.components.is_empty() {
@@ -449,7 +478,7 @@ impl Engine {
             let rctx = RenderCtx { author: ctx.author.clone(), target: ctx.target.clone(), vars: ctx.vars.clone(), random_viewer };
             let text = render(&response.chat.components, &rctx);
             if !text.is_empty() {
-                chat_sent = self.say_to(&text, ctx.reply_to.as_deref()).await;
+                delivery = self.deliver_chat(&response.chat, text, ctx, &mut matched_parent).await;
             }
         }
 
@@ -470,7 +499,7 @@ impl Engine {
                     let rctx = RenderCtx { author: fctx.author.clone(), target: fctx.target.clone(), vars: fctx.vars.clone(), random_viewer: None };
                     let text = render(&fb.chat.components, &rctx);
                     if !text.is_empty() {
-                        self.say(&text).await;
+                        self.deliver_chat(&fb.chat, text, &fctx, &mut matched_parent).await;
                     }
                 }
                 if fb.media.enabled && media_has_payload(&fb.media) {
@@ -479,9 +508,25 @@ impl Engine {
                 }
             }
         }
-        out.chat_sent = chat_sent;
         out.media_sent = media_sent;
-        out
+        (out, delivery)
+    }
+
+    async fn deliver_chat(&self, chat: &ChatResponse, text: String, ctx: &ActionCtx, matched: &mut Option<ReplyMatch>) -> ChatSend {
+        let outbox = self.outbox.lock().clone();
+        let Some(outbox) = outbox else {
+            tracing::warn!(target: "signorebot::chat", "Чат недоступен (аккаунты не готовы), сообщение не отправлено");
+            return ChatSend::Complete(false);
+        };
+        match (chat.delivery, &ctx.reply_to) {
+            (ChatDelivery::Announcement, _) => ChatSend::Pending(outbox.announce(text, chat.announcement_color)),
+            (ChatDelivery::Reply, Some(ReplyTarget::Event(key))) => {
+                let parent = matched.get_or_insert_with(|| outbox.expect(key.clone()));
+                ChatSend::Pending(outbox.matched_reply(parent.clone(), text))
+            }
+            (ChatDelivery::Reply, Some(ReplyTarget::Message(id))) => ChatSend::Complete(self.say_in(&outbox.ids, &text, Some(id)).await),
+            _ => ChatSend::Complete(self.say_in(&outbox.ids, &text, None).await),
+        }
     }
 
     /// Отправить медиа на целевые оверлеи. Если у оверлея задана резервная
@@ -695,6 +740,15 @@ impl Engine {
         if msg.user_id != ids.bot_id {
             return false;
         }
+        let outbox = self.outbox.lock().clone();
+        if let Some(outbox) = outbox {
+            if outbox.expects_announcement(&msg.text)
+                && (msg.is_announcement || self.reader.announcement_notice(&msg.message_id).await)
+                && outbox.take_announcement(&msg.text) {
+                self.reader.note_sent(&msg.message_id);
+                return true;
+            }
+        }
         if ids.bot_id != ids.broadcaster_id {
             return true; // отдельный бот: всё от него — наше
         }
@@ -730,7 +784,8 @@ impl Engine {
         }
 
         if let Some(reward_id) = &msg.reward_id {
-            self.handle_reward(reward_id, &msg.user_name, &msg.text, RewardSource::Chat, None).await;
+            let key = ReplyKey::reward(reward_id, &msg.user_id, &msg.text);
+            self.reward_with_origin(reward_id, &msg.user_name, &msg.text, RewardSource::Chat, Some(&msg.message_id), key).await;
         }
 
         if self.check_banword(&msg).await {
@@ -863,84 +918,69 @@ impl Engine {
             vars,
             label: format!("!{}", cmd.name),
             antispam_user: Some(msg.user_login.clone()),
-            reply_to: if cmd.reply { Some(msg.message_id.clone()) } else { None },
+            reply_to: ReplyTarget::message(&msg.message_id),
         };
-        self.execute(&cmd.response, &ctx).await;
+        self.start_response(&cmd.response, &ctx, true).await;
     }
 
     // ------------------------------------------------------------------
     // Награды
     // ------------------------------------------------------------------
 
-    fn reward_fingerprint(reward_id: &str, user: &str, input: &str) -> String {
-        let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
-        format!("{reward_id}:{}:{}", norm(user), norm(input))
-    }
-
-    fn reward_is_duplicate(&self, reward_id: &str, user: &str, input: &str, source: RewardSource, event_id: Option<&str>) -> RewardDup {
+    /// One reaction per purchase. Repeated identical purchases keep distinct outcomes
+    /// so that each incoming redemption ID can finish its own accounting.
+    fn reward_run(&self, reward_id: &str, user: &str, input: &str, source: RewardSource, event_id: Option<&str>) -> Option<RewardHalf> {
         let mut d = self.rewards.lock();
         let now = Instant::now();
         d.by_event.retain(|_, t| now.duration_since(*t) < REWARD_EVENT_TTL);
-        d.by_fingerprint.retain(|_, (t, _, _)| now.duration_since(*t) < REWARD_EVENT_TTL);
         if let Some(id) = event_id {
-            if d.by_event.contains_key(id) {
-                return RewardDup::SameEvent;
-            }
-            d.by_event.insert(id.to_string(), now);
+            if d.by_event.insert(id.to_owned(), now).is_some() { return None; }
         }
-        let fp = Self::reward_fingerprint(reward_id, user, input);
-        if let Some((t, sources, outcome)) = d.by_fingerprint.get_mut(&fp) {
-            if now.duration_since(*t) < REWARD_CROSS_SOURCE_TTL && !sources.contains(&source) {
-                sources.insert(source);
-                return RewardDup::CrossSource { via: if source == RewardSource::Chat { "EventSub" } else { "чат" }, outcome: outcome.clone() };
-            }
+        let fresh = || RewardHalf { at: now, source, outcome: RewardRun::default() };
+        if input.is_empty() { return Some(fresh()); }
+        d.unmatched.retain(|_, halves| {
+            halves.retain(|half| now.duration_since(half.at) < REWARD_EVENT_TTL);
+            !halves.is_empty()
+        });
+        let norm = |s: &str| s.split_whitespace().collect::<Vec<_>>().join(" ").to_lowercase();
+        let halves = d.unmatched.entry((reward_id.into(), norm(user), norm(input))).or_default();
+        if halves.front().is_some_and(|half| half.source != source) {
+            return halves.pop_front();
         }
-        d.by_fingerprint.insert(fp, (now, HashSet::from([source]), None));
-        RewardDup::No
-    }
-
-    fn store_reward_outcome(&self, reward_id: &str, user: &str, input: &str, outcome: &RewardOutcome) {
-        let fp = Self::reward_fingerprint(reward_id, user, input);
-        if let Some(e) = self.rewards.lock().by_fingerprint.get_mut(&fp) {
-            e.2 = Some(outcome.clone());
-        }
+        let half = fresh();
+        halves.push_back(half.clone());
+        Some(half)
     }
 
     pub async fn handle_reward(&self, reward_id: &str, user: &str, input: &str, source: RewardSource, event_id: Option<&str>) {
-        match self.reward_is_duplicate(reward_id, user, input, source, event_id) {
-            RewardDup::No => {}
-            RewardDup::SameEvent => {
-                tracing::debug!(target: "signorebot::rewards", "Награда {reward_id} от {user} — дубликат (redemption id уже обработан)");
-                return;
-            }
-            RewardDup::CrossSource { via, outcome } => {
-                // Чат опередил EventSub: реакция уже выполнена, но учёт погашения
-                // (список невыполненных, возврат баллов, закрытие) возможен только
-                // с id погашения — довершаем его здесь.
-                if let (RewardSource::EventSub, Some(id)) = (source, event_id) {
-                    let reward = self.config.read().rewards.iter().find(|r| r.reward_id == reward_id).cloned();
-                    match (reward, outcome) {
-                        (Some(reward), Some(out)) => {
-                            tracing::debug!(target: "signorebot::rewards", "Награда «{}» от {user}: реакция уже выполнена по чату, довершаем учёт погашения", reward.reward_title);
-                            self.finish_redemption(&reward, reward_id, id, user, &out).await;
-                        }
-                        (Some(reward), None) => tracing::warn!(target: "signorebot::rewards", "Награда «{}» от {user}: погашение без итога реакции — учёт пропущен", reward.reward_title),
-                        (None, _) => {}
-                    }
-                } else {
-                    tracing::debug!(target: "signorebot::rewards", "Награда {reward_id} от {user} — дубликат (уже обработано через {via})");
-                }
-                return;
+        self.reward_with_origin(reward_id, user, input, source, event_id, None).await;
+    }
+
+    async fn reward_with_origin(&self, reward_id: &str, user: &str, input: &str, source: RewardSource, source_id: Option<&str>, key: Option<ReplyKey>) {
+        let event_id = source_id.filter(|id| source == RewardSource::EventSub && !id.is_empty());
+        let Some(run) = self.reward_run(reward_id, user, input, source, event_id) else { return };
+        // Запоздалое сообщение относится к уже обработанной покупке, даже если
+        // тот же зритель только что купил такую же награду с тем же текстом.
+        if source == RewardSource::Chat && run.at.elapsed() < delivery::REPLY_WAIT {
+            if let (Some(outbox), Some(key), Some(id)) = (self.outbox.lock().as_ref(), &key, source_id) {
+                outbox.observe(key.clone(), id);
             }
         }
+        let outcome = run.outcome.get_or_init(|| self.run_reward(reward_id, user, input, key)).await;
+        if let (Some(id), Some(out)) = (event_id, outcome) {
+            self.finish_redemption(&out.reward, reward_id, id, user, out).await;
+        }
+    }
+
+    async fn run_reward(&self, reward_id: &str, user: &str, input: &str, key: Option<ReplyKey>) -> Option<RewardOutcome> {
         let reward = self.config.read().rewards.iter().find(|r| r.reward_id == reward_id).cloned();
         let Some(reward) = reward else {
             tracing::info!(target: "signorebot::rewards", "Награда {reward_id} от {user} — реакция не настроена");
-            return;
+            return None;
         };
         if !reward.enabled {
             tracing::info!(target: "signorebot::rewards", "Награда «{}» отключена", reward.reward_title);
-            return;
+            return None;
         }
         tracing::info!(target: "signorebot::rewards", "Награда «{}» от {user}{}", reward.reward_title,
             if input.is_empty() { String::new() } else { format!(": «{input}»") });
@@ -953,17 +993,14 @@ impl Engine {
             vars,
             label: format!("Награда: {}", reward.reward_title),
             antispam_user: Some(user.to_lowercase()),
-            reply_to: None,
+            reply_to: key.map(ReplyTarget::Event),
         };
         // Награда с возвратом: медиа для выключенного оверлея не откладываем —
         // иначе зритель получит и баллы назад, и медиа через полминуты. Это
         // верно и для чат-пути: id погашения принесёт EventSub следом.
         let manages = reward.managed && reward.refund_if_unavailable;
-        let out = self.execute_full_opt(&reward.response, &ctx, !manages).await;
-        let outcome = RewardOutcome { media_unavailable: out.media_unavailable, unavailable_overlays: out.unavailable_overlays.clone(), media_sent: out.media_sent };
-        self.store_reward_outcome(reward_id, user, input, &outcome);
-        let Some(redemption_id) = event_id else { return }; // чат-путь: id погашения нет
-        self.finish_redemption(&reward, reward_id, redemption_id, user, &outcome).await;
+        let (out, _) = self.start_response(&reward.response, &ctx, !manages).await;
+        Some(RewardOutcome { reward, media_unavailable: out.media_unavailable, unavailable_overlays: out.unavailable_overlays, media_sent: out.media_sent })
     }
 
     /// Учёт погашения после выполнения реакции: запись в невыполненные,
@@ -1017,7 +1054,11 @@ impl Engine {
     // События Twitch
     // ------------------------------------------------------------------
 
-    pub async fn handle_event(&self, event_type: &str, mut vars: BTreeMap<String, String>) {
+    pub async fn handle_event(&self, event_type: &str, vars: BTreeMap<String, String>) {
+        self.event_with_parent(event_type, vars, None).await;
+    }
+
+    async fn event_with_parent(&self, event_type: &str, mut vars: BTreeMap<String, String>, reply_to: Option<ReplyTarget>) {
         let reaction = self.config.read().events.get(event_type).cloned();
         let Some(reaction) = reaction else {
             tracing::info!(target: "signorebot::events", "Событие «{event_type}» не настроено");
@@ -1041,9 +1082,9 @@ impl Engine {
             vars,
             label: format!("Событие: {event_type}"),
             antispam_user: None,
-            reply_to: None,
+            reply_to,
         };
-        self.execute(&reaction.response, &ctx).await;
+        self.start_response(&reaction.response, &ctx, true).await;
     }
 
     /// Главный диспетчер событий Twitch.
@@ -1066,6 +1107,9 @@ impl Engine {
             pairs.iter().map(|(k, val)| (k.to_string(), val.clone())).collect()
         }
         match ev {
+            TwitchEvent::ChatOrigin { key, message_id } => {
+                if let Some(outbox) = self.outbox.lock().as_ref() { outbox.observe(key, &message_id); }
+            }
             TwitchEvent::Chat(m) => self.on_chat(m).await,
             TwitchEvent::Activity { user_login } => {
                 let list = self.config.read().shoutout.auto_list.clone();
@@ -1073,9 +1117,10 @@ impl Engine {
                     self.changed(Changed::Shoutout);
                 }
             }
-            TwitchEvent::Redemption { redemption_id, reward_id, reward_title, user_name, user_input } => {
+            TwitchEvent::Redemption { redemption_id, reward_id, reward_title, user_name, user_id, user_input } => {
                 tracing::debug!(target: "signorebot::rewards", "EventSub: «{reward_title}» от {user_name}");
-                self.handle_reward(&reward_id, &user_name, &user_input, RewardSource::EventSub, Some(&redemption_id)).await;
+                let key = ReplyKey::reward(&reward_id, &user_id, &user_input);
+                self.reward_with_origin(&reward_id, &user_name, &user_input, RewardSource::EventSub, Some(&redemption_id), key).await;
             }
             TwitchEvent::RedemptionUpdate { redemption_id, status, .. } => self.on_redemption_update(&redemption_id, &status),
             TwitchEvent::RewardChanged { reward_id, title, removed } => {
@@ -1122,39 +1167,50 @@ impl Engine {
             }
             TwitchEvent::Subscribe { user_name, user_id, tier, is_gift } => {
                 tracing::info!(target: "signorebot::events", "Новая подписка: {user_name} ({tier}{})", if is_gift { ", подарок" } else { "" });
-                self.handle_event("subscribe", v(&[("user", user_name), ("userId", user_id), ("tier", tier), ("isGift", is_gift.to_string())])).await;
+                let parent = (!is_gift && !user_id.is_empty()).then(|| ReplyKey::Sub { user: user_id.clone(), tier: tier.clone() }).map(ReplyTarget::Event);
+                self.event_with_parent("subscribe", v(&[("user", user_name), ("userId", user_id), ("tier", tier), ("isGift", is_gift.to_string())]), parent).await;
             }
-            TwitchEvent::Resub { user_name, tier, months, streak_months, message } => {
+            TwitchEvent::Resub { user_name, user_id, tier, months, streak_months, message } => {
                 tracing::info!(target: "signorebot::events", "Переподписка: {user_name} ({tier}, {months} мес.)");
-                self.handle_event(
+                let parent = (!user_id.is_empty()).then(|| ReplyKey::Resub { user: user_id, tier: tier.clone(), months, text: message.clone() }).map(ReplyTarget::Event);
+                self.event_with_parent(
                     "resubscribe",
-                    v(&[("user", user_name), ("tier", tier), ("months", months.to_string()), ("streakMonths", streak_months.to_string()), ("message", message)]),
+                    v(&[("user", user_name), ("tier", tier), ("months", months.to_string()), ("streakMonths", streak_months.to_string()), ("message", message)]), parent,
                 )
                 .await;
             }
-            TwitchEvent::GiftSub { user_name, tier, total, is_anonymous } => {
+            TwitchEvent::GiftSub { user_name, user_id, tier, total, is_anonymous } => {
                 tracing::info!(target: "signorebot::events", "Подарочные подписки: {user_name} подарил {total} × {tier}");
-                self.handle_event("giftSub", v(&[("user", user_name), ("tier", tier), ("total", total.to_string()), ("isAnonymous", is_anonymous.to_string())])).await;
+                let parent = (!is_anonymous && !user_id.is_empty()).then(|| ReplyKey::Gift { user: user_id, tier: tier.clone(), total }).map(ReplyTarget::Event);
+                self.event_with_parent("giftSub", v(&[("user", user_name), ("tier", tier), ("total", total.to_string()), ("isAnonymous", is_anonymous.to_string())]), parent).await;
             }
             TwitchEvent::Cheer { user_name, user_id, bits, message, is_anonymous } => {
                 tracing::info!(target: "signorebot::events", "Bits: {user_name} отправил {bits}{}", if message.is_empty() { String::new() } else { format!(": «{message}»") });
-                self.handle_event(
+                let parent = (!is_anonymous && !user_id.is_empty()).then(|| ReplyKey::Cheer { user: user_id.clone(), bits }).map(ReplyTarget::Event);
+                self.event_with_parent(
                     "bits",
-                    v(&[("user", user_name), ("userId", user_id), ("bits", bits.to_string()), ("message", message), ("isAnonymous", is_anonymous.to_string())]),
+                    v(&[("user", user_name), ("userId", user_id), ("bits", bits.to_string()), ("message", message), ("isAnonymous", is_anonymous.to_string())]), parent,
                 )
                 .await;
             }
-            TwitchEvent::Raid { from_name, from_id, viewers } => {
+            TwitchEvent::ShoutoutCreated(event) => {
+                let cooldown = Duration::from_secs(self.config.read().shoutout.cooldown_sec.into());
+                if self.shoutout.observe(&event, cooldown) {
+                    self.changed(Changed::Shoutout);
+                }
+            }
+            TwitchEvent::Raid { from_name, from_login, from_id, viewers } => {
                 tracing::info!(target: "signorebot::events", "Рейд от {from_name} с {viewers} зрителями");
                 {
                     let cfg = self.config.read();
                     let (mode, list) = (cfg.shoutout.raid_mode, cfg.shoutout.auto_list.clone());
                     drop(cfg);
-                    if self.shoutout.enqueue_raid(&from_name, mode, &list) {
+                    if self.shoutout.enqueue_raid(&from_login, mode, &list) {
                         self.changed(Changed::Shoutout);
                     }
                 }
-                self.handle_event("raid", v(&[("user", from_name), ("fromUserId", from_id), ("viewers", viewers.to_string())])).await;
+                let parent = (!from_id.is_empty()).then(|| ReplyKey::Raid { user: from_id.clone(), viewers }).map(ReplyTarget::Event);
+                self.event_with_parent("raid", v(&[("user", from_name), ("fromUserId", from_id), ("viewers", viewers.to_string())]), parent).await;
             }
             TwitchEvent::HypeTrainBegin { id, level, total, progress, goal, top_user, top_type, top_total } => {
                 tracing::info!(target: "signorebot::events", "Хайповоз начался: уровень {level}, {progress}/{goal}");
@@ -1191,9 +1247,9 @@ impl Engine {
                 *self.hype_train.lock() = None;
                 self.handle_event("hypeTrainEnd", hype_vars(level, total, 0, 0, &top_user, &top_type, top_total)).await;
             }
-            TwitchEvent::WatchStreak { user_name, user_id, streak_count, points, system_message, message } => {
+            TwitchEvent::WatchStreak { user_name, user_id, streak_count, points, system_message, message, message_id } => {
                 tracing::info!(target: "signorebot::events", "Watch streak: {user_name} — {streak_count} стримов подряд");
-                self.handle_event(
+                self.event_with_parent(
                     "watchStreak",
                     v(&[
                         ("user", user_name),
@@ -1202,7 +1258,7 @@ impl Engine {
                         ("channelPointsAwarded", points.to_string()),
                         ("systemMessage", system_message),
                         ("message", message),
-                    ]),
+                    ]), ReplyTarget::message(&message_id),
                 )
                 .await;
             }
@@ -1221,54 +1277,75 @@ impl Engine {
     /// Возвращает `false`, если очередь пуста.
     pub async fn shoutout_step(&self) -> bool {
         let Some((item, wait)) = self.shoutout.next_ready() else {
-            self.shoutout.set_idle();
             return false;
         };
         if !wait.is_zero() {
-            tracing::info!(target: "signorebot::shoutout", "Шатаут: ожидание {} с (кулдаун)", wait.as_secs() + 1);
-            tokio::time::sleep(wait + Duration::from_millis(500)).await;
+            let notify = self.shoutout.notify_handle();
+            tokio::select! {
+                _ = tokio::time::sleep(wait) => (),
+                _ = notify.notified() => (),
+            }
+            return true;
         }
         if !self.shoutout.begin(item.id) {
             return true; // голова изменилась — повторим
         }
         self.changed(Changed::Shoutout);
         let cooldown = Duration::from_secs(self.config.read().shoutout.cooldown_sec as u64);
-        let outcome = self.send_shoutout(&item.username).await;
-        self.shoutout.finish(item.id, outcome, cooldown);
+        if let Some(outcome) = self.send_shoutout(item.id, &item.username).await {
+            self.shoutout.finish(item.id, outcome, cooldown);
+        }
         self.changed(Changed::Shoutout);
         true
     }
 
-    async fn send_shoutout(&self, username: &str) -> shoutout::SendOutcome {
+    async fn send_shoutout(&self, item_id: u64, username: &str) -> Option<shoutout::SendOutcome> {
         use shoutout::SendOutcome;
         let Some(ids) = self.ids() else {
             tracing::error!(target: "signorebot::shoutout", "Шатаут: аккаунты не готовы");
-            return SendOutcome::Fail;
+            return Some(SendOutcome::Fail);
         };
         tracing::info!(target: "signorebot::shoutout", "Шатаут: отправка для {username}…");
         let to = match self.helix.user_by_login(AccountKind::Broadcaster, username).await {
             Ok(Some(u)) => u.id,
             Ok(None) => {
                 tracing::error!(target: "signorebot::shoutout", "Шатаут: пользователь {username} не найден на Twitch");
-                return SendOutcome::Fail;
+                return Some(SendOutcome::Fail);
+            }
+            Err(HelixError::Http { status: 429, message, retry_after, .. }) => {
+                tracing::warn!(target: "signorebot::shoutout", ?retry_after, "Helix ограничил поиск {username}: {message}");
+                let wait = retry_after.map(Self::shoutout_retry_delay).unwrap_or(shoutout::CHANNEL_INTERVAL);
+                return Some(SendOutcome::ChannelLimit(Some(wait)));
             }
             Err(e) => {
                 tracing::warn!(target: "signorebot::shoutout", "Шатаут: не удалось получить id {username}: {e}");
-                return SendOutcome::Retry(Duration::from_secs(30));
+                return Some(SendOutcome::Retry(Duration::from_secs(30)));
             }
         };
+        if !self.shoutout.prepare_send(item_id, &ids.broadcaster_id, &to) {
+            return None;
+        }
         if to == ids.broadcaster_id {
             tracing::warn!(target: "signorebot::shoutout", "Шатаут самому себе невозможен — пропуск");
-            return SendOutcome::Fail;
+            return Some(SendOutcome::Fail);
         }
-        match self.helix.shoutout(AccountKind::Broadcaster, &ids.broadcaster_id, &to, &ids.broadcaster_id).await {
+        Some(match self.helix.shoutout(AccountKind::Broadcaster, &ids.broadcaster_id, &to, &ids.broadcaster_id).await {
             Ok(()) => SendOutcome::Ok,
-            Err(HelixError::Http { status, message, retry_after }) => Self::classify_shoutout_error(username, status, &message, retry_after),
+            Err(HelixError::Http { status: 429, message, retry_after, bucket_exhausted: true }) => {
+                tracing::warn!(target: "signorebot::shoutout", ?retry_after, "Исчерпан лимит запросов Helix: {message}");
+                let wait = retry_after.map(Self::shoutout_retry_delay).unwrap_or(shoutout::CHANNEL_INTERVAL);
+                SendOutcome::ChannelLimit(Some(wait))
+            }
+            Err(HelixError::Http { status, message, retry_after, .. }) => Self::classify_shoutout_error(username, status, &message, retry_after),
             Err(e) => {
                 tracing::warn!(target: "signorebot::shoutout", "Шатаут: {e}");
                 SendOutcome::Retry(Duration::from_secs(30))
             }
-        }
+        })
+    }
+
+    fn shoutout_retry_delay(seconds: u64) -> Duration {
+        Duration::from_secs(seconds.clamp(5, u32::MAX.into()))
     }
 
     /// Ответы Twitch на POST chat/shoutouts (по документации Helix):
@@ -1280,14 +1357,21 @@ impl Engine {
         use shoutout::SendOutcome;
         let m = message.to_lowercase();
         match status {
-            429 if m.contains("60 minutes") || m.contains("same broadcaster") || m.contains("already") => {
-                tracing::info!(target: "signorebot::shoutout", "Twitch: {username} уже получал шатаут в течение часа (вероятно, вручную) — считаем выполненным");
+            429 if m.contains("shoutout") && (m.contains("same broadcaster") ||
+                (["this broadcaster", "this channel", "this user", "same channel", "this target"].iter().any(|s| m.contains(s))
+                    && (m.contains("60 minutes") || m.contains("hour")))) => {
+                tracing::info!(target: "signorebot::shoutout", "Twitch подтвердил персональный лимит шатаутов для {username}: {message}");
                 SendOutcome::AlreadyDone
             }
             429 => {
-                let wait = retry_after.unwrap_or(30).clamp(5, 130);
-                tracing::info!(target: "signorebot::shoutout", "Twitch: кулдаун шатаутов, повтор через {wait} с");
-                SendOutcome::Retry(Duration::from_secs(wait))
+                let wait = retry_after.map(Self::shoutout_retry_delay);
+                let seconds = wait.unwrap_or(shoutout::CHANNEL_INTERVAL).as_secs();
+                tracing::warn!(target: "signorebot::shoutout", ?retry_after, "Шатаут для {username}: Twitch 429 ({message}), повтор через {seconds} с");
+                if m.contains("two minutes") || m.contains("2 minutes") || m.contains("shoutouts they may send within a given window") {
+                    SendOutcome::ChannelLimit(wait)
+                } else {
+                    SendOutcome::UnknownLimit(wait)
+                }
             }
             s if s >= 500 => {
                 tracing::warn!(target: "signorebot::shoutout", "Twitch {s}: {message}");
@@ -1353,6 +1437,7 @@ mod tests {
             is_vip: false,
             is_subscriber: false,
             reward_id: None,
+            is_announcement: false,
             reply_parent: None,
         }
     }
@@ -1362,7 +1447,11 @@ mod tests {
         use shoutout::SendOutcome;
         let c = |st, m: &str| Engine::classify_shoutout_error("x", st, m, Some(7));
         assert!(matches!(c(429, "The broadcaster may not give the same broadcaster a shoutout more than once within 60 minutes."), SendOutcome::AlreadyDone));
-        assert!(matches!(c(429, "The broadcaster may not give another shoutout for two minutes."), SendOutcome::Retry(d) if d.as_secs() == 7));
+        assert!(matches!(c(429, "The broadcaster may not give another shoutout for two minutes."), SendOutcome::ChannelLimit(Some(d)) if d.as_secs() == 7));
+        assert!(matches!(c(429, "A shoutout was already sent in the last 2 minutes."), SendOutcome::ChannelLimit(_)));
+        assert!(matches!(c(429, "Already rate limited"), SendOutcome::UnknownLimit(_)));
+        assert!(matches!(c(429, "The broadcaster exceeded the number of Shoutouts they may send the same broadcaster within a given window."), SendOutcome::AlreadyDone));
+        assert!(matches!(Engine::classify_shoutout_error("x", 429, "The broadcaster exceeded the number of Shoutouts they may send within a given window.", None), SendOutcome::ChannelLimit(None)));
         assert!(matches!(c(400, "The broadcaster is not streaming live or does not have one or more viewers."), SendOutcome::Fail));
         assert!(matches!(c(403, "not a moderator"), SendOutcome::Fail));
         assert!(matches!(c(503, "oops"), SendOutcome::Retry(_)));

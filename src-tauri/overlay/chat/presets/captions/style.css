@@ -1,0 +1,15 @@
+#chat { font: 550 var(--font-size)/1.19 Jost, sans-serif; color: #fff; }
+#chat[data-clear-canvas="false"] { background: #101218; }
+#log { align-items: flex-start; gap: .38em; padding: 12px; }
+.caption {
+  width: fit-content; max-width: 100%; padding: .3em .55em .38em;
+  border-inline-start: .16em solid var(--nick);
+  border-radius: 0 .22em .22em 0; background: rgb(13 17 24 / 94%);
+}
+.speaker { display: flex; flex-wrap: wrap; align-items: center; gap: .3em; font-size: .62em; }
+.speaker b { color: var(--nick-light); }
+.event { color: #ffe599; }
+.quote { display: block; color: #ccd3de; font-size: .65em; }
+.words { margin-block-start: .06em; }
+#chat[data-motion="true"] .arriving { animation: rise .2s ease-out both; }
+@keyframes rise { from { opacity: 0; transform: translateY(7px); } }

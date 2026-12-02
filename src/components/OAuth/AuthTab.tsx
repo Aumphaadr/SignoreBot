@@ -15,6 +15,7 @@ import "./OAuthTab.css";
 const SCOPE_LABELS: Record<string, string> = {
   "user:read:chat": "чтение чата",
   "user:write:chat": "отправка сообщений",
+  "moderator:manage:announcements": "объявления в чате",
   "moderator:manage:chat_messages": "удаление сообщений",
   "moderator:manage:shoutouts": "шатауты",
   "moderator:read:shoutouts": "просмотр шатаутов",

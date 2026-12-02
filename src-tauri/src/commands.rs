@@ -56,24 +56,45 @@ pub fn log_export(s: State<'_, CoreState>, path: String) -> Res<usize> {
 // ---------------------------------------------------------------- конфиг
 
 #[tauri::command]
+pub async fn chat_overlay_test(s: State<'_, CoreState>, overlay_id: String, test: Option<crate::overlay::chat::ChatTest>) -> Res<()> {
+    let c = core(&s);
+    let path = c.config.read().overlays.iter().find(|o| o.id == overlay_id)
+        .map(|overlay| overlay.path.clone()).ok_or("Оверлей удалён.")?;
+    let message = crate::overlay::chat::test_message(test)?;
+    if !c.hub.send_to_path_opt(&path, &message.to_string(), false) {
+        return Err("Источник недоступен. Откройте в OBS сцену с этим браузерным источником и повторите тест.".into());
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn chat_overlay_catalog() -> Vec<crate::config::ChatStyle> { crate::config::chat_presets().to_vec() }
+
+#[tauri::command]
 pub fn config_get(s: State<'_, CoreState>) -> Config {
     core(&s).config.read().clone()
 }
 
 /// Заменить одну верхнеуровневую секцию конфига.
 #[tauri::command]
-pub fn config_set_section(s: State<'_, CoreState>, section: String, value: serde_json::Value) -> Res<Config> {
+pub async fn config_set_section(s: State<'_, CoreState>, section: String, mut value: serde_json::Value) -> Res<Config> {
     let c = core(&s);
-    let mut doc = serde_json::to_value(c.config.read().clone()).map_err(|e| e.to_string())?;
-    let obj = doc.as_object_mut().ok_or("конфиг не объект")?;
-    if !obj.contains_key(&section) {
-        return Err(format!("неизвестная секция «{section}»"));
-    }
-    obj.insert(section, value);
-    let next: Config = serde_json::from_value(doc).map_err(|e| format!("некорректные данные: {e}"))?;
-    c.update_config(|cfg| *cfg = next)?;
-    let out = c.config.read().clone();
-    Ok(out)
+    tauri::async_runtime::spawn_blocking(move || {
+        if section == "commands" { crate::config::migrate::migrate_command_replies(&mut value); }
+        c.try_update_config(|cfg| {
+            if section == "chatOverlay" {
+                cfg.chat_overlay = serde_json::from_value(value).map_err(|e| format!("некорректные данные: {e}"))?;
+            } else {
+                let mut doc = serde_json::to_value(&*cfg).map_err(|e| e.to_string())?;
+                let obj = doc.as_object_mut().ok_or("конфиг не объект")?;
+                if !obj.contains_key(&section) { return Err(format!("неизвестная секция «{section}»")); }
+                obj.insert(section, value);
+                *cfg = serde_json::from_value(doc).map_err(|e| format!("некорректные данные: {e}"))?;
+            }
+            Ok(())
+        })?;
+        Ok(c.config.read().clone())
+    }).await.map_err(|e| e.to_string())?
 }
 
 #[tauri::command]

@@ -1,0 +1,64 @@
+#chat {
+  --p: calc(var(--option-pixel-size, 3) * 1px);
+  --p2: calc(2 * var(--p));
+  --far: calc(100% - var(--p));
+  --far2: calc(100% - var(--p2));
+  --steps: polygon(
+    0 var(--p2), var(--p) var(--p2), var(--p) var(--p), var(--p2) var(--p), var(--p2) 0,
+    var(--far2) 0, var(--far2) var(--p), var(--far) var(--p), var(--far) var(--p2), 100% var(--p2),
+    100% var(--far2), var(--far) var(--far2), var(--far) var(--far), var(--far2) var(--far), var(--far2) 100%,
+    var(--p2) 100%, var(--p2) var(--far), var(--p) var(--far), var(--p) var(--far2), 0 var(--far2)
+  );
+  --panel: color-mix(in srgb, var(--frame-accent) 42%, #0c112d);
+  --edge: color-mix(in srgb, var(--frame-accent) 44%, #dfdfef);
+  --ink: #fff6e3;
+  --scene: #101227;
+  padding: 5px;
+  background: var(--scene);
+  color: var(--ink);
+  font: var(--font-size)/1.21 Jost, sans-serif;
+}
+#chat[data-option-palette="pocket"] {
+  --panel: color-mix(in srgb, var(--frame-accent) 13%, #d7deb5);
+  --edge: color-mix(in srgb, var(--frame-accent) 25%, #35452f);
+  --ink: #223327;
+  --scene: #747e62;
+}
+#chat[data-clear-canvas="true"] { background: transparent; }
+.battle-log { height: 100%; display: grid; grid-template-rows: minmax(0, 1fr) auto; gap: 3px; }
+.battle-log:has(#log:empty) { visibility: hidden; }
+#log { gap: calc(var(--p) + 1px); }
+.window, .save-tab { position: relative; isolation: isolate; clip-path: var(--steps); background: var(--edge); }
+.window::before, .save-tab::before {
+  content: ""; position: absolute; z-index: -1; inset: var(--p);
+  clip-path: var(--steps); background: var(--panel);
+}
+.window { padding: var(--p) calc(3 * var(--p) + 4px) calc(2 * var(--p) + 2px); }
+.speaker { display: flex; align-items: center; gap: .36em; min-width: 0; margin-bottom: .12em; }
+.speaker b {
+  min-width: 0; padding: 0 .42em .06em; border-inline-start: var(--p) solid var(--ink);
+  background: var(--frame-accent-2); color: var(--frame-accent-2-ink); box-shadow: 0 calc(-1 * var(--p)) var(--frame-accent-2);
+  font: 650 1.15em/.98 Handjet, monospace; overflow-wrap: anywhere;
+}
+.speaker time { margin-inline-start: auto; font-size: .62em; opacity: .8; }
+.dialogue { padding-inline-start: .22em; font: 520 1em/1.17 Handjet, monospace; }
+#chat[data-option-message-font="arcade"] .dialogue { font: 400 1em/1.375 "Press Start 2P", monospace; }
+#chat[data-option-message-font="jost"] .dialogue { font: 400 1em/1.21 Jost, sans-serif; }
+.dialogue strong, .dialogue small { display: block; }
+.dialogue strong { font-weight: 650; }
+.dialogue small { margin-bottom: .12em; padding-inline-start: .42em; border-inline-start: var(--p) solid var(--edge); font-size: .76em; }
+.mention { color: inherit; }
+.mention.to-host { background: var(--frame-accent-2); color: var(--frame-accent-2-ink); padding-inline: .12em; }
+.save-tab {
+  justify-self: end; display: flex; align-items: center; gap: 7px; max-width: 100%;
+  padding: 4px 12px 5px; font: 650 18px/1 Handjet, monospace; letter-spacing: .035em;
+}
+.crystal {
+  flex: 0 0 12px; height: 14px;
+  background: linear-gradient(90deg, var(--frame-accent-2) 50%, color-mix(in srgb, var(--frame-accent-2), #5e4436 38%) 50%);
+  clip-path: polygon(
+    4px 0, 8px 0, 8px 2px, 10px 2px, 10px 4px, 12px 4px, 12px 8px, 10px 8px, 10px 10px,
+    8px 10px, 8px 12px, 7px 12px, 7px 14px, 5px 14px, 5px 12px, 4px 12px, 4px 10px,
+    2px 10px, 2px 8px, 0 8px, 0 4px, 2px 4px, 2px 2px, 4px 2px
+  );
+}

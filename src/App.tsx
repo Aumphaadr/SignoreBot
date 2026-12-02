@@ -13,6 +13,7 @@ import ShoutoutsTab from "./components/Shoutouts/ShoutoutsTab";
 import BanWordsTab from "./components/BanWords/BanWordsTab";
 import MediaTab from "./components/Media/MediaTab";
 import ReaderTab from "./components/Reader/ReaderTab";
+import ChatOverlayTab from "./components/ChatOverlay/ChatOverlayTab";
 import NotesTab from "./components/Notes/NotesTab";
 import LogsTab from "./components/Logs/LogsTab";
 import SettingsTab from "./components/Settings/SettingsTab";
@@ -35,6 +36,7 @@ function Content({ tab, goTo }: { tab: string; goTo: (t: string) => void }) {
     case "shoutouts": return <ShoutoutsTab />;
     case "banwords": return <BanWordsTab />;
     case "media": return <MediaTab />;
+    case "chat-overlay": return <ChatOverlayTab goTo={goTo} />;
     case "notes": return <NotesTab />;
     case "logs": return <LogsTab />;
     case "settings": return <SettingsTab />;

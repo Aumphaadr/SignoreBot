@@ -1,0 +1,67 @@
+#chat {
+  --case: var(--frame-accent);
+  --label: var(--frame-accent-2);
+  --print: var(--frame-accent-2-ink);
+  --rule: color-mix(in srgb, var(--print) 23%, var(--label));
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding-block: 4px; background: transparent;
+  font: var(--font-size)/1.32 Jost, sans-serif;
+}
+.cassette {
+  min-width: 0; min-height: 0; padding: 5px 5px 0;
+  display: grid; grid-template-rows: auto minmax(0, 1fr) auto;
+  border: 2px solid color-mix(in srgb, var(--case), #090f13 55%); border-radius: 12px;
+  background: var(--case); color: var(--print); box-shadow: inset 0 1px 0 #fff5;
+}
+.label-head {
+  display: flex; align-items: center; gap: 8px; min-width: 0; padding: 6px 9px;
+  background: var(--label); border-radius: 5px 5px 0 0; border-bottom: 3px double var(--print);
+}
+.side-mark {
+  display: grid; place-items: center; width: 23px; height: 23px; flex: none;
+  border: 2px solid currentColor; border-radius: 2px; font: 800 17px/1 Jost, sans-serif;
+}
+.label-head strong { font-size: .99em; line-height: 1.15; font-weight: 720; }
+.stripes {
+  flex: 0 1 36px; height: 15px; margin-inline-start: auto; transform: skewX(-17deg);
+  background: linear-gradient(#ac5040 0 25%, transparent 25% 36%, #bf8040 36% 61%, transparent 61% 72%, var(--case) 72%);
+}
+.label {
+  background: repeating-linear-gradient(to top, var(--rule) 0 1px, transparent 1px 1.48em), var(--label);
+  border-radius: 0 0 4px 4px;
+}
+#chat[data-clear-canvas="true"] .cassette, #chat[data-clear-canvas="true"] .label { background: transparent; }
+.track {
+  padding: .23em .52em .27em; border-bottom: 1px solid var(--rule);
+  background: var(--label); color: var(--print);
+}
+.track b { font-weight: 730; text-decoration: underline; text-decoration-color: var(--nick); text-underline-offset: .13em; }
+.track time { font: .68em/1.1 "Source Code Pro", monospace; }
+.track [data-slot="event"] { display: block; font-size: .84em; }
+.track small { display: block; margin: .14em 0; padding-inline-start: .45em; border-inline-start: 2px solid var(--rule); font-size: .81em; }
+.mention { color: inherit; }
+.mention.to-host { color: var(--frame-accent-ink); background: var(--case); padding-inline: .12em; }
+.transport {
+  display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  padding: 5px 5px 4px; border-radius: 0 0 7px 7px; background: var(--case);
+}
+.screw {
+  width: 7px; height: 7px; border-radius: 50%; border: 1px solid #1b2428;
+  background: linear-gradient(135deg, #a4a8a5 38%, #344047 40% 56%, #a4a8a5 58%);
+}
+.tape-window {
+  display: flex; align-items: center; justify-content: space-between; position: relative; isolation: isolate;
+  width: min(68%, 205px); height: 35px; padding-inline: 5px; border: 2px solid #101519; border-radius: 20px;
+  background: #232a30; box-shadow: 0 1px #ffffff44, inset 0 1px 3px #000a;
+}
+.spool {
+  display: grid; place-items: center; width: 30px; height: 30px; border-radius: 50%;
+  background: repeating-radial-gradient(circle, #51382d 0 2px, #74503b 2px 3px);
+}
+.hub {
+  width: 19px; height: 19px; border: 2px solid #ded9c6; border-radius: 50%;
+  background: radial-gradient(circle, #182024 0 22%, transparent 25%), repeating-conic-gradient(#dbd7c6 0 22deg, #4b5354 23deg 60deg);
+  transform: rotate(var(--reel-angle, 0deg));
+}
+#chat[data-motion="true"][data-ornaments="true"][data-option-reel-motion="true"] .hub { transition: transform 260ms ease-out; }
+.tape { position: absolute; z-index: -1; left: 18px; right: 18px; bottom: 3px; height: 11px; border-bottom: 2px solid #af7656; background: #583d31; }
+#chat[data-ornaments="false"] .transport { display: none; }

@@ -27,6 +27,11 @@
   color: var(--text-primary);
 }
 
+.command-date {
+  color: var(--text-secondary);
+  font-size: 14px;
+}
+
 .command-aliases-badge {
   background: var(--warning-light);
   padding: 4px 10px;

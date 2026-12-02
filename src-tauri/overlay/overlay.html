@@ -64,9 +64,13 @@
 
 <body>
     <div id="debug-info" class="debug-info"></div>
+    <div id="chat-layer" style="position:absolute;top:0;left:0;pointer-events:none;overflow:hidden" hidden></div>
     <div id="media-container" class="hidden"></div>
 
     <script>
+        /*__CHAT_HOST__*/
+        const chatContainer = document.getElementById('chat-layer');
+        const chatLayer = globalThis.SignoreChatOutput && new globalThis.SignoreChatOutput(chatContainer, '/chat-frame');
         const DEBUG = localStorage.getItem('overlay_debug') === 'true' || new URLSearchParams(window.location.search).get('debug') === '1';
         const WS_RECONNECT_DELAY = 3000;
         // Настройки приходят от сервера первым WS-сообщением (command: "config").
@@ -866,7 +870,13 @@
                         const data = JSON.parse(event.data);
                         log('📩', data.command, data.videoFile || '');
 
-                        if (data.command === 'playVideo') {
+                        if (data.command === 'chatStyle' && chatLayer) {
+                            chatLayer.configure(data.layer, data.snapshot);
+                        } else if (data.command === 'chatTest' && chatLayer) {
+                            chatLayer.test(data);
+                        } else if (data.command === 'chatRows' && chatLayer) {
+                            chatLayer.update(data.snapshot);
+                        } else if (data.command === 'playVideo') {
                             handleMediaCommand(data);
                         } else if (data.command === 'config') {
                             applySettings(data.pauseBetweenMs, data.imageDurationSec);
@@ -888,6 +898,7 @@
                 socket.onclose = () => {
                     if (ws !== socket) return;
                     ws = null;
+                    chatLayer?.configure(null);
                     log('🔌 WS отключен');
                     scheduleWebSocketReconnect();
                 };

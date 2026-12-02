@@ -2,6 +2,7 @@ import React from "react";
 import ReactDOM from "react-dom/client";
 import App from "./App";
 import { invoke } from "@tauri-apps/api/core";
+import "./styles/overlay-fonts.css";
 import "./styles/index.css";
 import "./styles/shared.css";
 

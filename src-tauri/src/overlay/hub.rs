@@ -44,6 +44,7 @@ pub struct OverlayHub {
     inner: Arc<Mutex<Inner>>,
     next_id: Arc<AtomicU64>,
     changed: broadcast::Sender<()>,
+    pub config_changed: tokio::sync::watch::Sender<()>,
 }
 
 impl Default for OverlayHub {
@@ -55,7 +56,7 @@ impl Default for OverlayHub {
 impl OverlayHub {
     pub fn new() -> Self {
         let (changed, _) = broadcast::channel(32);
-        Self { inner: Arc::new(Mutex::new(Inner::default())), next_id: Arc::new(AtomicU64::new(1)), changed }
+        Self { inner: Arc::new(Mutex::new(Inner::default())), next_id: Arc::new(AtomicU64::new(1)), changed, config_changed: tokio::sync::watch::channel(()).0 }
     }
 
     /// Уведомления «состав подключений изменился».

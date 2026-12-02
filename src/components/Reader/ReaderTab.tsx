@@ -1,9 +1,10 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from "react";
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperties, type KeyboardEvent, type MouseEvent } from "react";
 import { api, errText, type BadgeImage, type ChannelReward, type ChatEntry, type ChatHistory, type ChatReaderSettings } from "../../api";
 import { useAppState } from "../../state/AppState";
 import { NOTIFICATION_TYPES, useNotification } from "../Notification";
 import Icon from "../Icon";
 import Modal from "../Common/Modal";
+import Tooltip from "../Tooltip";
 import TwitchPopout from "./TwitchPopout";
 import ReaderRewards from "./ReaderRewards";
 import RewardPicture from "./RewardPicture";
@@ -22,6 +23,20 @@ function MessageText({ entry, streamerId, highlight }: { entry: ChatEntry; strea
   if (!entry.fragments.length) return <>{entry.text}</>;
   return <>{entry.fragments.map((f, i) => <Fragment key={i}>{f.imageUrl ? <Emote url={f.imageUrl} text={f.text} /> : f.userId ? <span className={highlight && f.userId === streamerId ? "reader-mention own" : "reader-mention"}>{f.text}</span> : f.text}</Fragment>)}</>;
 }
+
+function isReadClick(event: MouseEvent<HTMLElement>) {
+  if (event.button !== 0 || event.shiftKey || event.ctrlKey || event.metaKey || event.altKey) return false;
+  if (event.target instanceof Element && event.target.closest("button, a[href]")) return false;
+  const selection = window.getSelection();
+  return event.detail === 0 || !selection || selection.isCollapsed || !selection.containsNode(event.currentTarget, true);
+}
+
+function activateReadByKey(event: KeyboardEvent<HTMLDivElement>) {
+  if (event.target !== event.currentTarget || (event.key !== "Enter" && event.key !== " ")) return;
+  event.preventDefault();
+  if (!event.repeat) event.currentTarget.click();
+}
+
 const empty: ChatHistory = { channelId: "", generation: 0, revision: 0, entries: [] };
 const modes = [["read", "eye", "Только чтение"], ["moderation", "sword", "С модерацией"], ["twitch", "globe", "Twitch Popout"]] as const;
 
@@ -160,7 +175,6 @@ export default function ReaderTab({ active, goTo }: { active: boolean; goTo: (ta
   const missingActions = [!hasDelete && "удаления сообщений", !hasWarn && "предупреждений", !hasBan && "мута и бана"].filter(Boolean).join(", ");
   const newCount = anchor ? Math.max(0, history.entries.length - 1 - history.entries.findIndex((e) => e.id === anchor)) : history.entries.length;
   const canModerate = (e: ChatEntry) => connected && !e.isReward && !e.rewardId && !!e.messageId && !e.deleted && !!e.userId && e.userId !== streamerId && !e.badges.some((b) => b.setId === "moderator" || b.setId === "broadcaster");
-  const readButton = (e: ChatEntry) => prefs.tracking ? <button className={`reader-read ${e.read ? "done" : ""}`} disabled={!isTracked(e)} title={!isTracked(e) ? `${e.name || "Событие"}: не учитывается в непрочитанных` : `${e.read ? "Отметить непрочитанным" : "Прочитано"}: ${e.name || e.event}`} aria-label={`${e.read ? "Отметить непрочитанным" : "Прочитано"}: ${e.name || e.event}`} onClick={() => void mark([e.id], !e.read)}><Icon name={e.read ? "circle-check" : "check"} /></button> : null;
 
   return <section className="reader-tab">
     <header className="reader-header"><div><h2><Icon name="message-dots" /> Читать чат</h2><span className="reader-channel">{login ? `#${login}` : "Канал не выбран"} <span className={`reader-connection ${connected ? "online" : ""}`}>{connected ? "Подключено" : "Нет подключения к чату"}</span></span></div>{mode !== "twitch" && <button onClick={() => { setIgnoredDraft(prefs.ignoredLogins.join(", ")); setSettings(true); }} title="Настройки читалки" aria-label="Настройки читалки"><Icon name="gear-8" /></button>}</header>
@@ -175,32 +189,43 @@ export default function ReaderTab({ active, goTo }: { active: boolean; goTo: (ta
           if (!active || mode === "twitch" || !el.clientHeight) return;
           if (el.scrollHeight - el.clientHeight - el.scrollTop > 60) pause();
           if (!followingRef.current || !prefs.autoScroll) rememberPosition();
-        }} onPointerDown={(e) => { if ((e.target as HTMLElement).closest("button")) pause(); }}>
+        }} onPointerDown={(e) => { if (e.button === 0 && (e.target as Element).closest("button, .reader-row.markable")) pause(); }}>
           <div className="reader-rows">{!visible.length ? <div className="reader-empty"><Icon name="message-dots" size={38} /><h3>{onlyUnread ? "Всё прочитано" : "Здесь появится чат"}</h3><p>{onlyUnread ? "Новые сообщения останутся непрочитанными, пока вы сами их не отметите." : connected ? "Лента собирается с момента подключения SignoreBot к каналу." : "Авторизуйте стримера и бота. Сообщения начнут появляться после подключения."}</p></div> : visible.map((e) => {
             const own = prefs.highlightOwn && forUs(e, streamerId);
             const isReward = e.isReward || !!e.rewardId;
             const reward = rewardCatalog.get(e.rewardId);
-            return <article key={e.id} data-message-id={e.id} className={`reader-row ${prefs.tracking && !e.read && isTracked(e) ? "unread" : ""} ${own ? "for-us" : ""} ${e.event ? "event" : ""} ${e.deleted ? "deleted" : ""}`}>
+            const canMark = prefs.tracking && isTracked(e);
+            const readAction = e.read ? "Отметить непрочитанным" : "Отметить прочитанным";
+            return <article key={e.id} data-message-id={e.id}
+              className={`reader-row ${canMark ? "markable" : ""} ${canMark && !e.read ? "unread" : ""} ${own ? "for-us" : ""} ${e.event ? "event" : ""} ${e.deleted ? "deleted" : ""}`}
+              title={canMark ? readAction : prefs.tracking ? "Не учитывается в непрочитанных" : undefined}
+              onClick={canMark ? (event) => {
+                if (!isReadClick(event)) return;
+                pause();
+                void mark([e.id], !e.read);
+              } : undefined}>
               {modMode && isReward ? <div className="reader-mod-buttons reader-reward-slot"><span className="reader-reward-marker" role="img" aria-label={`Награда: ${reward?.title || e.event}`} title={reward ? `${reward.title} · ${reward.cost} баллов` : e.event} style={reward && /^#[\da-f]{6}$/i.test(reward.backgroundColor) ? { backgroundColor: reward.backgroundColor } : undefined}><RewardPicture url={reward?.image} size={32} /></span></div> : modMode ? <div className="reader-mod-buttons" onPointerEnter={pause}>{(e.messageId && (e.text || e.deleted)) ? ([
                 ["delete", "trash", "Удалить сообщение", hasDelete], ["warn", "triangle-alert", "Предупредить", hasWarn], ["timeout", "clock", "Выдать мут", hasBan], ["ban", "ban", "Забанить", hasBan],
               ] as const).map(([action, icon, label, permission]) => <button key={action} disabled={!canModerate(e) || !permission} title={`${label}: ${e.name || "Событие"}${!permission ? ". Заново войдите в аккаунт стримера" : ""}`} aria-label={`${label}: ${e.name || "Событие"}`} onClick={() => {
                 if (action === "delete") void executeModeration(e, history.generation, action, null, "").catch(fail);
                 else { setModeration({ entry: { ...e }, generation: history.generation, action }); setReason(""); setActionError(""); }
-              }}><Icon name={icon} /></button>) : null}</div> : readButton(e)}
-              <div className="reader-message-body">
+              }}><Icon name={icon} /></button>) : null}</div> : null}
+              <div className="reader-message-body" role={canMark ? "button" : undefined} tabIndex={canMark ? 0 : undefined}
+                aria-pressed={canMark ? e.read : undefined} aria-description={canMark ? readAction : undefined}
+                onKeyDown={canMark ? activateReadByKey : undefined}>
                 {e.event && <div className="reader-event-label"><Icon name={e.rewardId ? "channel-points" : "party-popper"} />{e.rewardId && e.event === "Награда за баллы канала" ? `Награда · ${config.rewards.find((r) => r.rewardId === e.rewardId)?.rewardTitle || "Баллы канала"}` : e.event}</div>}
                 {e.reply && <div className={`reader-reply ${prefs.highlightOwn && e.reply.userId === streamerId ? "own" : ""}`} title={e.reply.deleted ? "Исходное сообщение удалено" : `Ответ ${e.reply.name}: ${e.reply.text}`}><Icon name="message-reply" /><b>{e.reply.name}</b><span>{e.reply.deleted ? "Сообщение удалено" : e.reply.text}</span></div>}
                 <div className="reader-message">{prefs.timestamps && <time className="reader-time" dateTime={new Date(e.timestamp).toISOString()}>{new Date(e.timestamp).toLocaleTimeString("ru-RU", { hour: "2-digit", minute: "2-digit" })}</time>}{prefs.badges && e.badges.map((badge) => {
                   const image = badges.get(`${badge.setId}/${badge.id}`);
                   return image ? <img key={`${badge.setId}/${badge.id}`} className="reader-badge" src={image.imageUrl2x} title={image.title} alt={image.title} referrerPolicy="no-referrer" /> : <span className="reader-badge-fallback" key={`${badge.setId}/${badge.id}`} title={`${badge.setId} ${badge.id}`}><Icon name={badge.setId === "moderator" ? "sword" : badge.setId === "broadcaster" ? "star" : "user"} /></span>;
                 })}{e.name && <strong className="reader-nickname" style={{ color: nicknameColor(e.color) }} title={e.login ? `@${e.login}` : undefined}>{e.name}{e.text || e.deleted ? ":" : ""}</strong>} <MessageText entry={e} streamerId={streamerId} highlight={prefs.highlightOwn} /></div>
-              </div>{modMode && readButton(e)}
+              </div>
             </article>;
           })}</div>
         </div>
         {(!following || !prefs.autoScroll) && <button className="reader-jump" onClick={latest}><Icon name="arrow-down" /> К последним сообщениям{newCount > 0 ? ` · +${newCount}` : ""}</button>}
       </div>
-      <footer className="reader-footer"><span>{!prefs.autoScroll ? "Ручная прокрутка" : following ? "Показываются последние сообщения" : "Прокрутка приостановлена"} <span className="reader-info" title="Последние 500 записей текущего сеанса хранятся в памяти. Прокрутка не отмечает сообщения прочитанными."><Icon name="circle-question" /></span></span>{modMode && <button onClick={() => setRewards(true)}><Icon name="channel-points" /> Награды за баллы</button>}</footer>
+      <footer className="reader-footer"><span>{!prefs.autoScroll ? "Ручная прокрутка" : following ? "Показываются последние сообщения" : "Прокрутка приостановлена"} <Tooltip text="Последние 500 записей текущего сеанса хранятся в памяти. Прокрутка не отмечает сообщения прочитанными." /></span>{modMode && <button onClick={() => setRewards(true)}><Icon name="channel-points" /> Награды за баллы</button>}</footer>
       {streamerReady && !hasWrite && <div className="reader-warning">Для отправки от своего имени заново войдите в аккаунт стримера. <button onClick={() => goTo("auth")}>Авторизация</button></div>}
       <form className="reader-compose" onSubmit={(e) => { e.preventDefault(); void send(); }}><input aria-label="Сообщение в чат" placeholder={login ? `Написать от ${login}` : "Сообщение в чат"} value={message} maxLength={500} onChange={(e) => setMessage(e.target.value)} disabled={!streamerReady || !hasWrite || sending} /><button className="primary" title="Отправить сообщение" aria-label="Отправить сообщение" disabled={!message.trim() || !streamerReady || !hasWrite || sending}><Icon name="send" /></button></form>
     </div>

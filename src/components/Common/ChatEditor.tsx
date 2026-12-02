@@ -4,6 +4,7 @@ import Icon from "../Icon";
 import { useState } from "react";
 import type { ChatResponse, Component } from "../../api";
 import { SAMPLE_VARS, substituteSample } from "../../api/defaults";
+import { useAppState } from "../../state/AppState";
 import Tooltip from "../Tooltip";
 import "./ChatEditor.css";
 
@@ -38,7 +39,9 @@ const NEW: Record<string, () => Component> = {
   variable: () => ({ type: "variable", name: "" }),
 };
 
-export default function ChatEditor({ value, onChange, variables = [] }: { value: ChatResponse; onChange: (v: ChatResponse) => void; variables?: string[] }) {
+export default function ChatEditor({ value, onChange, variables = [], allowReply }: { value: ChatResponse; onChange: (v: ChatResponse) => void; variables?: string[]; allowReply: boolean }) {
+  const { status } = useAppState();
+  const delivery = value.delivery === "reply" && !allowReply ? "message" : value.delivery;
   const [previewKey, setPreviewKey] = useState(0);
   const comps = value.components;
   const set = (components: Component[]) => { onChange({ ...value, components }); setPreviewKey((k) => k + 1); };
@@ -58,6 +61,26 @@ export default function ChatEditor({ value, onChange, variables = [] }: { value:
 
   return (
     <div className="chat-editor">
+      <div className="chat-delivery">
+        <label>Способ отправки
+          <select value={delivery} onChange={(e) => onChange({ ...value, delivery: e.target.value as ChatResponse["delivery"] })}>
+            <option value="message">Сообщение</option>
+            {allowReply && <option value="reply">Реплай, если возможно</option>}
+            <option value="announcement">Объявление</option>
+          </select>
+        </label>
+        {delivery === "reply" && <Tooltip text="Если у события нет сообщения для ответа, бот отправит текст в общий чат." />}
+        {delivery === "announcement" && <label>Цвет объявления
+          <select value={value.announcementColor} onChange={(e) => onChange({ ...value, announcementColor: e.target.value as ChatResponse["announcementColor"] })}>
+            <option value="primary">По умолчанию</option><option value="blue">Синий</option><option value="green">Зелёный</option>
+            <option value="orange">Оранжевый</option><option value="purple">Фиолетовый</option>
+          </select>
+        </label>}
+      </div>
+      {delivery === "announcement" && status?.bot.state === "authorized" && !status.bot.scopes.includes("moderator:manage:announcements") &&
+        <p className="chat-delivery-warning">Для объявлений заново авторизуйте {status.authSetup.sameAccount ? "стримера" : "бота"} и подтвердите право отправлять объявления.</p>}
+      {delivery === "announcement" && status && !status.authSetup.sameAccount &&
+        <small className="chat-delivery-note">Для объявлений отдельному боту нужна роль модератора канала.</small>}
       <div className="components-list">
         {comps.length === 0 ? (
           <div className="empty-components">

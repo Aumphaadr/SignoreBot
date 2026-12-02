@@ -1,4 +1,5 @@
 //! Session-local chat history. EventSub is the source; rendering never affects the bot engine.
+mod overlay;
 use parking_lot::Mutex;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -14,6 +15,8 @@ pub struct ChatFragment {
     pub text: String,
     pub user_id: Option<String>,
     pub image_url: Option<String>,
+    #[serde(skip)] #[ts(skip)]
+    pub(crate) gif_url: Option<String>,
 }
 #[derive(Debug, Clone, Serialize, Deserialize, TS, Default)]
 #[serde(rename_all = "camelCase")]
@@ -26,6 +29,8 @@ pub struct ChatBadge {
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "api.ts")]
 pub struct ChatReply {
+    #[serde(skip)] #[ts(skip)]
+    pub(crate) login: String,
     pub message_id: String,
     pub user_id: String,
     pub name: String,
@@ -58,6 +63,13 @@ pub struct ChatEntry {
     #[serde(skip)]
     #[ts(skip)]
     pub notice: bool,
+    #[serde(skip)]
+    #[ts(skip)]
+    pub(crate) announcement: bool,
+    #[serde(skip)] #[ts(skip)]
+    pub(crate) overlay_kind: String,
+    #[serde(skip)] #[ts(skip)]
+    pub(crate) overlay_removed: bool,
 }
 #[derive(Debug, Clone, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
@@ -78,12 +90,16 @@ struct History {
     sent: VecDeque<String>,
     cleared_users: HashMap<String, i64>,
     cleared_at: i64,
+    moderation: u32,
+    badge_images: HashMap<String, HashMap<String, (String, String)>>,
+    overlay_replays: HashMap<String, overlay::PresetReplay>,
     hype_levels: HashMap<String, u64>,
     rewards: HashMap<String, (String, u64)>,
 }
 pub struct ChatHub {
     state: Mutex<History>,
     changed: broadcast::Sender<()>,
+    overlay_changes: tokio::sync::watch::Sender<()>,
 }
 impl Default for ChatHub {
     fn default() -> Self {
@@ -91,6 +107,7 @@ impl Default for ChatHub {
         Self {
             state: Mutex::new(History::default()),
             changed,
+            overlay_changes: tokio::sync::watch::channel(()).0,
         }
     }
 }
@@ -99,6 +116,10 @@ impl ChatHub {
         self.changed.subscribe()
     }
     fn changed(&self, h: &mut History) {
+        self.overlay_changes.send_replace(());
+        self.reader_changed(h);
+    }
+    fn reader_changed(&self, h: &mut History) {
         h.revision = h.revision.wrapping_add(1);
         let _ = self.changed.send(());
     }
@@ -131,6 +152,18 @@ impl ChatHub {
             .find(|e| e.id == id)
             .cloned()
     }
+
+    /// EventSub may deliver the plain copy before the announcement notice with the same ID.
+    pub(crate) async fn announcement_notice(&self, message_id: &str) -> bool {
+        let mut changes = self.subscribe();
+        let observed = async {
+            loop {
+                if self.state.lock().entries.iter().any(|e| e.message_id == message_id && e.announcement) { return true; }
+                if matches!(changes.recv().await, Err(broadcast::error::RecvError::Closed)) { return false; }
+            }
+        };
+        tokio::time::timeout(std::time::Duration::from_secs(1), observed).await.unwrap_or(false)
+    }
     pub fn mark(&self, generation: u32, ids: &[String], read: bool) {
         let ids: HashSet<_> = ids.iter().collect();
         let mut h = self.state.lock();
@@ -142,7 +175,7 @@ impl ChatHub {
                 e.read = read;
             }
         }
-        self.changed(&mut h);
+        self.reader_changed(&mut h);
     }
     pub fn note_sent(&self, id: &str) {
         if id.is_empty() {
@@ -158,10 +191,11 @@ impl ChatHub {
                 e.sent_by_bot = true;
             }
         }
-        self.changed(&mut h);
+        self.reader_changed(&mut h);
     }
     pub fn delete(&self, id: &str) {
         let mut h = self.state.lock();
+        h.moderation = h.moderation.wrapping_add(1);
         remove_message(&mut h, id);
         self.changed(&mut h);
     }
@@ -205,11 +239,13 @@ impl ChatHub {
         }
         match kind {
             "channel.chat.message_delete" => {
+                h.moderation = h.moderation.wrapping_add(1);
                 remove_message(&mut h, &s(v, "message_id"));
                 self.changed(&mut h);
                 return;
             }
             "channel.chat.clear_user_messages" | "channel.chat.clear" => {
+                h.moderation = h.moderation.wrapping_add(1);
                 let user = s(v, "target_user_id");
                 if user.is_empty() {
                     h.cleared_at = h.cleared_at.max(ts);
@@ -231,6 +267,7 @@ impl ChatHub {
                 }
                 for entry in &mut h.entries {
                     if entry.timestamp <= ts {
+                        entry.overlay_removed |= user.is_empty() || entry.user_id == user;
                         if let Some(reply) = &mut entry.reply {
                             if user.is_empty() || reply.user_id == user {
                                 reply.deleted = true;
@@ -250,6 +287,7 @@ impl ChatHub {
         if let Some((title, cost)) = h.rewards.get(&e.reward_id) {
             e.event = format!("Награда · {title} · {cost} баллов");
         }
+        e.overlay_removed = ts <= h.cleared_at || ts <= *h.cleared_users.get(&e.user_id).unwrap_or(&0);
         if !e.message_id.is_empty()
             && (h.removed.contains(&e.message_id)
                 || ts <= h.cleared_at
@@ -348,6 +386,7 @@ fn fragments(v: &Value) -> Vec<ChatFragment> {
                     out.user_id = Some(id);
                 }
             }
+            out.gif_url = f["gif"]["url"].as_str().filter(|s| s.starts_with("https://")).map(str::to_owned);
             if let Some(emote) = f.get("emote") {
                 let id = s(emote, "id");
                 if !id.is_empty() {
@@ -409,6 +448,7 @@ fn parse(
             if let Some(r) = v.get("reply").filter(|r| !r.is_null()) {
                 e.reply = Some(ChatReply {
                     message_id: s(r, "parent_message_id"),
+                    login: s(r, "parent_user_login"),
                     user_id: s(r, "parent_user_id"),
                     name: s(r, "parent_user_name"),
                     text: s(r, "parent_message_body"),
@@ -418,6 +458,7 @@ fn parse(
             if kind == "channel.chat.notification" {
                 e.notice = true;
                 let typ = s(v, "notice_type");
+                e.announcement = matches!(typ.as_str(), "announcement" | "shared_chat_announcement");
                 let data = &v[&typ];
                 e.event = match typ.as_str() {
                     "sub" | "shared_chat_sub" => "Новая подписка".into(),
@@ -437,7 +478,7 @@ fn parse(
                     "view_milestone" if s(data, "category") == "watch_streak" => {
                         format!("Серия просмотров · {} трансляций подряд", n(data, "value"))
                     }
-                    "announcement" => "Объявление".into(),
+                    "announcement" | "shared_chat_announcement" => "Объявление".into(),
                     "bits_badge_tier" => format!("Новый значок Bits · {}", n(data, "tier")),
                     "gift_paid_upgrade" | "prime_paid_upgrade" | "pay_it_forward" => {
                         "Продолжение подписки".into()
@@ -525,6 +566,19 @@ fn parse(
         }
         _ => return None,
     }
+    e.overlay_kind = if e.is_reward { "reward" } else if e.notice {
+        let typ = v["notice_type"].as_str().unwrap_or("");
+        match typ.strip_prefix("shared_chat_").unwrap_or(typ) {
+            "sub" | "resub" | "prime_paid_upgrade" | "gift_paid_upgrade" => "subscription",
+            "sub_gift" | "community_sub_gift" | "pay_it_forward" => "gift",
+            "view_milestone" if v[typ]["category"] == "watch_streak" => "streak",
+            "raid" => "raid", "announcement" => "announcement", "bits_badge_tier" => "bits", _ => "event",
+        }
+    } else { match kind {
+        "channel.follow" => "follow", "channel.cheer" => "bits",
+        "channel.chat.message" if !v["cheer"].is_null() => "bits",
+        "channel.chat.message" => "message", _ => "hype",
+    }}.to_owned();
     if e.name.is_empty() {
         e.name = e.login.clone();
     }

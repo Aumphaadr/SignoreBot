@@ -1,0 +1,72 @@
+#chat {
+  --paper: #f0dfb8;
+  --ink: #34291e;
+  --rule: #a68c61;
+  --brass: #d3b075;
+  display: grid; grid-template: minmax(0, 1fr) / minmax(0, 1fr); padding-block: 4px; background: transparent;
+  font: var(--font-size)/1.27 "Noto Serif", serif; color: var(--ink);
+}
+#chat[data-option-paper="dark"] { --paper: #352e2a; --ink: #f9eac9; --rule: #786651; }
+.leaf {
+  min-width: 0; min-height: 0;
+  display: grid; grid-template: "binding title" auto "binding page" minmax(0, 1fr) / 14px minmax(0, 1fr);
+  border: 2px solid color-mix(in srgb, var(--frame-accent), #291c14 50%); border-radius: 4px;
+  overflow: hidden;
+}
+#chat[data-option-side="left"] .leaf { grid-template-columns: minmax(0, 1fr) 14px; grid-template-areas: "title binding" "page binding"; }
+.binding {
+  grid-area: binding; display: flex; flex-direction: column; justify-content: space-between;
+  align-items: center; padding-block: 25px; background: var(--frame-accent);
+  box-shadow: inset 0 0 0 1px #0005, inset 0 0 7px #0005;
+}
+.hinge {
+  width: 10px; height: 33px; border-radius: 3px; border: 1px solid #5b492d;
+  background: linear-gradient(90deg, #836742, #dfc58d 38%, #bda06b 68%, #755b37);
+  box-shadow: 0 1px 2px #0006;
+}
+.hinge::before, .hinge::after { content: ""; display: block; height: 1px; margin-top: 6px; background: #665135; box-shadow: 0 1px #ead39d; }
+.hinge::after { margin-top: 16px; }
+.bookplate {
+  grid-area: title; min-width: 0; display: flex; align-items: center; gap: .55em;
+  padding: 7px 12px; background: var(--frame-accent); color: var(--frame-accent-ink);
+  border-bottom: 3px double var(--brass); font: 600 1.07em/1.1 "Noto Serif", serif; letter-spacing: .025em;
+}
+.quatrefoil {
+  flex: 0 0 15px; height: 15px; background: var(--brass);
+  clip-path: polygon(50% 0, 63% 35%, 100% 50%, 63% 65%, 50% 100%, 37% 65%, 0 50%, 37% 35%);
+}
+.parchment { grid-area: page; background: var(--paper); }
+#chat[data-clear-canvas="true"] .parchment { background: transparent; }
+.entry { padding: .34em .5em; border-bottom: 1px solid var(--rule); background: var(--paper); }
+.entry:last-child { border-bottom-color: transparent; }
+.entry[data-reply="true"] { display: grid; grid-template: "note text" auto / minmax(0, .85fr) minmax(0, 2fr); gap: .5em; }
+#chat[data-option-quote-side="right"] .entry[data-reply="true"] { grid-template-columns: minmax(0, 2fr) minmax(0, .85fr); grid-template-areas: "text note"; }
+.copy { grid-area: text; min-width: 0; }
+.marginalia {
+  grid-area: note; align-self: start; margin: 0; border-top: 1px solid var(--rule); padding-top: .32em;
+  color: var(--ink); font: italic .78em/1.2 "Noto Serif", serif;
+}
+@container (max-width: 260px) {
+  .entry[data-reply="true"], #chat[data-option-quote-side="right"] .entry[data-reply="true"] {
+    grid-template: "note" auto "text" auto / minmax(0, 1fr); gap: .22em;
+  }
+  .marginalia { justify-self: start; max-width: 85%; }
+  #chat[data-option-quote-side="right"] .marginalia { justify-self: end; text-align: end; }
+}
+.byline { display: flex; align-items: baseline; flex-wrap: wrap; column-gap: .24em; font: 650 .85em/1.22 Jost, sans-serif; }
+.byline b { color: var(--nick-dark); }
+#chat[data-option-paper="dark"] .byline b { color: var(--nick-light); }
+.byline time { margin-inline-start: auto; font-size: .79em; font-weight: 450; }
+.dispatch { display: flex; align-items: center; gap: .38em; font: 650 .85em/1.25 Jost, sans-serif; }
+.dispatch:has([data-slot="event"][hidden]) { display: none; }
+.wax { display: none; }
+.entry[data-kind="raid"] .wax {
+  display: grid; place-items: center; flex: 0 0 1.65em; height: 1.65em;
+  border-radius: 46% 52% 43% 48%; border: 2px solid color-mix(in srgb, var(--frame-accent-2), #351c1a 36%);
+  background: var(--frame-accent-2); color: var(--frame-accent-2-ink);
+  box-shadow: inset 0 0 0 1px #fff3, 0 1px 1px #26181455;
+}
+.wax::before { content: ""; width: .44em; height: .44em; transform: rotate(45deg); border: 1px solid currentColor; box-shadow: inset 1px 1px #0002; }
+#chat[data-ornaments="false"] .wax { display: none; }
+.mention { color: inherit; text-decoration: underline dotted var(--rule); }
+.mention.to-host { color: var(--frame-accent-2-ink); background: var(--frame-accent-2); padding-inline: .12em; text-decoration: none; }

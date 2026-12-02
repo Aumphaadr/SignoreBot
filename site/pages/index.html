@@ -40,27 +40,27 @@
     <div class="card" data-os="windows">
       <div class="os">{{icon:window}} Windows 10 / 11</div>
       <strong>Установщик или portable</strong>
-      <div class="name">установщик {{sizeSetup}} · portable {{sizePortable}}</div>
-      <a class="btn primary" href="{{dlSetup}}">{{icon:download}} Установщик</a>
-      <a class="btn" href="{{dlPortable}}">Portable .exe</a>
+      <a class="btn primary" href="{{dlSetup}}">{{icon:download}} Установщик {{sizeSetup}}</a>
+      <a class="btn" href="{{dlPortable}}">Portable .exe {{sizePortable}}</a>
       <div class="dl-hint">SmartScreen предупредит о неизвестном издателе: «Подробнее», затем «Выполнить в любом случае». Что это значит, разбирает урок <a href="{{root}}start/">«Скачать, установить, запустить»</a>.</div>
     </div>
     <div class="card" data-os="linux">
       <div class="os">{{icon:package}} Linux · Debian, Ubuntu и родственные</div>
       <strong>Пакет .deb</strong>
-      <div class="name">{{sizeDeb}}</div>
-      <a class="btn primary" href="{{dlDeb}}">{{icon:download}} Скачать .deb</a>
+      <a class="btn primary" href="{{dlDeb}}">{{icon:download}} Скачать .deb {{sizeDeb}}</a>
       <div class="dl-hint"><code>sudo apt install ./{{fileDeb}}</code></div>
     </div>
     <div class="card" data-os="linux">
       <div class="os">{{icon:package}} Linux · любой дистрибутив</div>
       <strong>AppImage</strong>
-      <div class="name">{{sizeAppimage}}</div>
-      <a class="btn primary" href="{{dlAppimage}}">{{icon:download}} Скачать AppImage</a>
+      <a class="btn primary" href="{{dlAppimage}}">{{icon:download}} Скачать AppImage {{sizeAppimage}}</a>
       <div class="dl-hint">Сделать исполняемым: <code>chmod +x {{fileAppimage}}</code></div>
     </div>
   </div>
-  <div class="notes" id="dl-notes"><h3>Что нового в {{version}}</h3>{{notesHtml}}</div>
+  <details class="notes" id="dl-notes">
+    <summary>{{icon:chevron-right}} Что нового в {{version}}</summary>
+    {{notesHtml}}
+  </details>
   <p class="muted" style="margin-top:16px">Все сборки и прошлые версии — на <a href="{{releasesUrl}}">странице релизов</a>. Обновления приложение проверяет само и показывает плашку со ссылкой сюда; настройки и медиа при обновлении остаются на месте. Собрать из исходников — <a href="https://github.com/Aumphaadr/SignoreBot#readme">README</a>.</p>
 </div></section>
 <section id="lessons"><div class="wrap">

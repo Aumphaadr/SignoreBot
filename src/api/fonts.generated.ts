@@ -14,5 +14,7 @@ export const FONT_FAMILIES: { label: string; value: string }[] = [
   { label: "Lobster", value: "\"Lobster\", sans-serif" },
   { label: "Neucha", value: "\"Neucha\", sans-serif" },
   { label: "Handjet", value: "\"Handjet\", sans-serif" },
+  { label: "Press Start 2P", value: "\"Press Start 2P\", sans-serif" },
+  { label: "Source Code Pro", value: "\"Source Code Pro\", sans-serif" },
   { label: "Rubik Mono One", value: "\"Rubik Mono One\", sans-serif" },
 ];

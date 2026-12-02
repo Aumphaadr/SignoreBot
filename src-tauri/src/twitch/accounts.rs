@@ -104,6 +104,11 @@ fn required_union_scopes() -> &'static [&'static str] {
     })
 }
 
+fn requested_bot_scopes() -> &'static [&'static str] {
+    static SCOPES: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
+    SCOPES.get_or_init(|| [auth::BOT_SCOPES, &[auth::ANNOUNCEMENTS_SCOPE]].concat())
+}
+
 fn union_scopes() -> &'static [&'static str] {
     static UNION: std::sync::OnceLock<Vec<&'static str>> = std::sync::OnceLock::new();
     UNION.get_or_init(|| {
@@ -113,7 +118,7 @@ fn union_scopes() -> &'static [&'static str] {
                 v.push(s);
             }
         }
-        for s in auth::BOT_SCOPES {
+        for s in requested_bot_scopes() {
             if !v.contains(s) {
                 v.push(s);
             }
@@ -650,7 +655,7 @@ impl AuthManager {
     pub async fn start_device_flow(self: &Arc<Self>, kind: AccountKind) -> Result<DeviceCode, AuthError> {
         let revision = self.begin_attempt(kind)?;
         self.notify_all();
-        let scopes = if kind == AccountKind::Broadcaster { union_scopes() } else { auth::BOT_SCOPES };
+        let scopes = if kind == AccountKind::Broadcaster { union_scopes() } else { requested_bot_scopes() };
         let client_id = self.client_id();
         let dc = match auth::device_code(&client_id, scopes).await {
             Ok(dc) => dc,
@@ -796,6 +801,15 @@ pub async fn refresh_loop(auth: Arc<AuthManager>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn announcements_are_requested_but_do_not_invalidate_old_tokens() {
+        let scope = &auth::ANNOUNCEMENTS_SCOPE;
+        assert!(requested_bot_scopes().contains(scope));
+        assert!(union_scopes().contains(scope));
+        assert!(!auth::BOT_SCOPES.contains(scope));
+        assert!(!required_union_scopes().contains(scope));
+    }
     use crate::paths::AppPaths;
 
     fn manager() -> (tempfile::TempDir, Arc<AuthManager>) {
@@ -805,7 +819,7 @@ mod tests {
     }
 
     fn candidate(id: &str, kind: AccountKind) -> (TokenPair, auth::ValidateResponse) {
-        let scopes: Vec<String> = if kind == AccountKind::Broadcaster { union_scopes() } else { auth::BOT_SCOPES }
+        let scopes: Vec<String> = if kind == AccountKind::Broadcaster { union_scopes() } else { requested_bot_scopes() }
             .iter()
             .map(|s| s.to_string())
             .collect();

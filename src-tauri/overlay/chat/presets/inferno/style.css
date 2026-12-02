@@ -1,0 +1,61 @@
+/* Ширина рогов и огранка печати независимы от размера шрифта реплик. */
+#chat {
+  --coal: #1d1218;
+  --brass: color-mix(in srgb, var(--frame-accent-2) 65%, #4d3025);
+  --velvet: color-mix(in srgb, var(--frame-accent) 24%, #180f16);
+  display: grid; grid-template: auto minmax(0, 1fr) 22px / minmax(0, 1fr); gap: 5px;
+  padding: 5px 12px 2px; border: 3px double var(--frame-accent-2);
+  background: radial-gradient(ellipse at 50% 0, var(--velvet), var(--coal) 75%);
+  color: #fff1e0; font: 480 var(--font-size)/1.32 Jost, sans-serif;
+}
+.altar { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 38px; }
+.finial {
+  position: absolute; top: 4px; width: 30px; height: 30px;
+  clip-path: polygon(0 0, 100% 0, 73% 10%, 27% 18%, 30% 31%, 18% 27%, 10% 73%, 0 100%);
+  background: linear-gradient(135deg, var(--frame-accent-2), var(--frame-accent) 53%, var(--brass));
+}
+.finial.left { left: 4px; }
+.finial.right { right: 4px; transform: scaleX(-1); }
+.altar strong {
+  padding-block: 4px; color: var(--frame-accent-2-on-dark); text-align: center;
+  font: bold 22px/1.05 "Noto Serif", serif; letter-spacing: .035em;
+}
+.horn {
+  width: 56px; min-width: 24px; height: 32px;
+  background: repeating-linear-gradient(116deg, transparent 0 9px, rgb(29 12 20 / 30%) 9px 10px),
+    linear-gradient(155deg, var(--frame-accent-2) 10%, var(--brass) 30%, var(--frame-accent) 47%, #682938 70%, var(--frame-accent-2) 95%);
+  clip-path: polygon(3% 0, 7% 26%, 17% 53%, 30% 74%, 47% 89%, 69% 97%, 87% 90%, 100% 70%, 87% 60%, 75% 57%, 64% 64%, 53% 64%, 39% 57%, 26% 42%, 13% 23%);
+}
+.horn:last-child { transform: scaleX(-1); }
+.chamber { border-inline: 1px solid var(--brass); border-block-start: 1px solid var(--brass); }
+#log { inset-inline: 7px; gap: 3px; }
+.inscription {
+  position: relative; padding: .18em .35em .18em 14px;
+  background: linear-gradient(90deg, var(--velvet), var(--coal) 85%);
+}
+.inscription::before {
+  content: ""; position: absolute; top: .65em; left: 3px; width: 5px; height: 5px;
+  transform: rotate(45deg); background: var(--frame-accent); border: 1px solid var(--brass);
+}
+.inscription [data-slot="name"] { font-family: "Noto Serif", serif; color: var(--nick-light); }
+.inscription [data-slot="name"]::after { content: " ·"; color: var(--frame-accent-2); }
+.inscription time, .quote { color: #d7bcbb; font-size: .79em; }
+.event, .quote { display: block; }
+.event { font: bold .92em/1.2 "Noto Serif", serif; color: var(--frame-accent-2-on-dark); }
+.mention { color: color-mix(in srgb, var(--frame-accent-on-dark) 65%, white); }
+.mention.to-host { color: var(--frame-accent-2-on-dark); }
+.seal { display: flex; align-items: center; justify-content: center; gap: 9px; }
+.engraving {
+  flex: 1; height: 7px; border-block: 1px solid var(--brass);
+  background: repeating-linear-gradient(45deg, transparent 0 6px, var(--brass) 6px 7px, transparent 7px 10px);
+}
+.engraving:last-child { transform: scaleX(-1); }
+.ruby {
+  flex: 0 0 15px; height: 15px; transform: rotate(45deg);
+  border: 1px solid var(--frame-accent-2); outline: 1px solid var(--brass); outline-offset: 2px;
+  background: conic-gradient(from 45deg, var(--velvet), var(--frame-accent), #ffe3d7, var(--frame-accent), var(--velvet));
+}
+#chat[data-clear-canvas="true"] { background: transparent; }
+#chat[data-clear-canvas="true"] .altar { background: var(--coal); }
+#chat[data-motion="true"] .arriving { animation: inscribe .24s ease-out; }
+@keyframes inscribe { from { opacity: 0; } }

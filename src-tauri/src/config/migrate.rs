@@ -43,12 +43,39 @@ pub fn parse_any(doc: &Value) -> Result<(Config, MigrationReport), MigrateError>
         2 => {
             let mut doc = doc.clone();
             doc["version"] = Value::from(2u32);
+            let mut report = MigrationReport { from_version: 2, notes: vec![] };
+            if let Some(commands) = doc.get_mut("commands") {
+                if migrate_command_replies(commands) {
+                    report.notes.push("Способ отправки ответов перенесён в настройки текста команд.".into());
+                }
+            }
             let mut cfg: Config = serde_json::from_value(doc)?;
-            cfg.normalize();
-            Ok((cfg, MigrationReport { from_version: 2, notes: vec![] }))
+            if cfg.normalize() {
+                report.notes.push("Для команд без даты создания сохранено время переноса настроек.".into());
+            }
+            Ok((cfg, report))
         }
         other => Err(MigrateError::UnknownVersion(other)),
     }
+}
+
+pub(crate) fn migrate_command_replies(commands: &mut Value) -> bool {
+    let mut changed = false;
+    for cmd in commands.as_array_mut().into_iter().flatten().filter_map(Value::as_object_mut) {
+        if let Some(old) = cmd.remove("reply") {
+            changed = true;
+            if old == true {
+                let response = cmd.entry("response").or_insert_with(|| serde_json::json!({}));
+                if let Some(response) = response.as_object_mut() {
+                    let chat = response.entry("chat").or_insert_with(|| serde_json::json!({}));
+                    if let Some(chat) = chat.as_object_mut() {
+                        chat.entry("delivery").or_insert_with(|| Value::from("reply"));
+                    }
+                }
+            }
+        }
+    }
+    changed
 }
 
 fn s(v: Option<&Value>) -> String {
@@ -158,6 +185,7 @@ pub fn migrate_v1(doc: &Value) -> (Config, MigrationReport) {
                 .map(|a| a.iter().filter_map(|x| x.as_str()).map(String::from).collect())
                 .unwrap_or_default();
             c.response = migrate_response(v.get("response"), &mut notes, &format!("команда {key}"));
+            if b(v.get("reply"), false) { c.response.chat.delivery = ChatDelivery::Reply; }
             cfg.commands.push(c);
         }
     }
@@ -321,6 +349,24 @@ pub fn migrate_v1(doc: &Value) -> (Config, MigrationReport) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn existing_commands_keep_their_delivery_across_save_and_import() {
+        let doc = serde_json::json!({"version":2, "commands":[
+            {"name":"old","reply":true,"response":{"chat":{"enabled":true}}},
+            {"name":"plain","reply":false}, {"name":"new"},
+            {"name":"mixed","reply":true,"response":{"chat":{"delivery":"announcement","announcementColor":"green"}}}
+        ]});
+        let (cfg, _) = parse_any(&doc).unwrap();
+        let modes: Vec<_> = cfg.commands.iter().map(|c| c.response.chat.delivery).collect();
+        assert_eq!(modes, [ChatDelivery::Reply, ChatDelivery::Message, ChatDelivery::Message, ChatDelivery::Announcement]);
+        assert_eq!(cfg.commands[3].response.chat.announcement_color, AnnouncementColor::Green);
+        let saved = serde_json::to_value(&cfg).unwrap();
+        assert!(saved["commands"].as_array().unwrap().iter().all(|c| c.get("reply").is_none()));
+        let (imported, report) = parse_any(&saved).unwrap();
+        assert_eq!(cfg, imported);
+        assert!(report.notes.is_empty());
+    }
 
     const OLD: &str = r##"{
       "tokens": {"channelName":"streamer","botUsername":"bot","accessToken":"x","refreshToken":"y"},

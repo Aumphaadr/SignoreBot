@@ -9,7 +9,7 @@ import { fileURLToPath } from "node:url";
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const man = JSON.parse(readFileSync(join(ROOT, "src-tauri/fonts/manifest.json"), "utf8"));
 
-const face = (fam, f, url) => `@font-face{font-family:"${fam}";src:url("${url}") format("truetype");font-weight:${f.weight};font-style:${f.style};font-display:swap}`;
+const face = (fam, f, url) => `@font-face{font-family:"${fam}";src:url("${url}") format("${f.file.endsWith(".woff2") ? "woff2" : "truetype"}");font-weight:${f.weight};font-style:${f.style};font-display:swap}`;
 const overlayCss = man.flatMap((m) => m.faces.map((f) => face(m.family, f, `/fonts/${f.file}`))).join("\n");
 const panelCss = man.flatMap((m) => m.faces.map((f) => face(m.family, f, `../../src-tauri/fonts/${f.file}`))).join("\n");
 const files = man.flatMap((m) => m.faces.map((f) => f.file));
@@ -17,8 +17,10 @@ const files = man.flatMap((m) => m.faces.map((f) => f.file));
 writeFileSync(join(ROOT, "src-tauri/src/overlay/fonts_gen.rs"), [
   "// СГЕНЕРИРОВАНО tools/build-fonts.mjs — не редактировать вручную.",
   "/// Файлы шрифтов, встроенные в бинарник; отдаются оверлею по /fonts/<имя>.",
-  "pub static FONTS: &[(&str, &[u8])] = &[",
-  ...files.map((f) => `    (${JSON.stringify(f)}, include_bytes!(${JSON.stringify("../../fonts/" + f)})),`),
+  "pub struct OverlayFont { pub file: &'static str, pub family: &'static str, pub weight: &'static str, pub style: &'static str, pub bytes: &'static [u8] }",
+  "pub static FONTS: &[OverlayFont] = &[",
+  ...man.flatMap(({ family, faces }) => faces.map(f =>
+    `    OverlayFont { file: "${f.file}", family: "${family}", weight: "${f.weight}", style: "${f.style}", bytes: include_bytes!("../../fonts/${f.file}") },`)),
   "];",
   "/// @font-face для страницы оверлея (пути относительно сервера оверлеев).",
   `pub const FONT_FACE_CSS: &str = ${JSON.stringify(overlayCss)};`,

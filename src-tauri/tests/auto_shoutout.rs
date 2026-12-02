@@ -1,9 +1,10 @@
 //! Действия EventSub → общий авто-шатаут; отдельный режим для рейдов.
 
+use chrono::{TimeDelta, Utc};
 use serde_json::{json, Value};
 use signorebot_lib::config::{Config, RaidShoutoutMode, SharedConfig};
 use signorebot_lib::engine::shoutout::{SendOutcome, ShoutoutSource};
-use signorebot_lib::engine::Engine;
+use signorebot_lib::engine::{Engine, Ids};
 use signorebot_lib::overlay::hub::OverlayHub;
 use signorebot_lib::paths::AppPaths;
 use signorebot_lib::secrets::Secrets;
@@ -191,4 +192,112 @@ async fn already_done_and_reset_apply_to_all_automatic_actions() {
     engine.shoutout.reset_done();
     deliver(&engine, "channel.subscribe", &user_event()).await;
     assert_eq!(engine.shoutout.status().queue.len(), 1);
+}
+
+fn connect(engine: &Arc<Engine>, channel: &str) {
+    engine.set_ids(Some(Ids { broadcaster_id: channel.into(), bot_id: "bot".into() }));
+}
+
+fn moderator_shoutout(login: &str, seconds_ago: i64) -> Value {
+    let started = Utc::now() - TimeDelta::seconds(seconds_ago);
+    json!({
+        "broadcaster_user_id": "host", "moderator_user_id": "mod", "moderator_user_login": "moderator",
+        "to_broadcaster_user_id": format!("id-{login}"), "to_broadcaster_user_login": login,
+        "started_at": started, "cooldown_ends_at": started + TimeDelta::minutes(2),
+        "target_cooldown_ends_at": started + TimeDelta::hours(1)
+    })
+}
+
+#[tokio::test]
+async fn moderator_can_fulfill_any_position_without_changing_the_other_guests_order() {
+    for (recipient, remaining) in [
+        ("alice", vec!["bob", "carol"]), ("bob", vec!["alice", "carol"]),
+        ("carol", vec!["alice", "bob"]), ("outsider", vec!["alice", "bob", "carol"]),
+    ] {
+        let (engine, _dir) = engine(RaidShoutoutMode::None);
+        connect(&engine, "host");
+        let guests = ["alice", "bob", "carol"].map(String::from);
+        for guest in &guests { assert!(engine.shoutout.enqueue_activity(guest, &guests)); }
+        let ev = moderator_shoutout(recipient, 30);
+        deliver(&engine, "channel.shoutout.create", &ev).await;
+        deliver(&engine, "channel.shoutout.create", &ev).await;
+        let st = engine.shoutout.status();
+        assert_eq!(st.queue.iter().map(|q| &q.username).collect::<Vec<_>>(), remaining);
+        assert_eq!(st.done.len(), usize::from(recipient != "outsider"));
+        if let Some(done) = st.done.first() {
+            assert_eq!(done.username, recipient);
+            assert_eq!(done.sources, [ShoutoutSource::Activity]);
+        }
+        assert!((85_000..=90_000).contains(&st.cooldown_remaining_ms));
+        assert!(!engine.shoutout.begin(st.queue[0].id));
+        assert!(engine.shoutout.enqueue_manual(recipient).is_err());
+    }
+}
+
+#[tokio::test]
+async fn one_confirmed_shoutout_fulfills_chat_and_raid_for_the_same_login() {
+    let (engine, _dir) = engine(RaidShoutoutMode::Listed);
+    connect(&engine, "host");
+    deliver(&engine, "channel.follow", &user_event()).await;
+    let raid = json!({ "from_broadcaster_user_id": "id-alice", "from_broadcaster_user_name": "Алиса", "from_broadcaster_user_login": "alice", "viewers": 10 });
+    deliver(&engine, "channel.raid", &raid).await;
+    assert_eq!(engine.shoutout.status().queue.len(), 2);
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("alice", 130)).await;
+    let st = engine.shoutout.status();
+    assert!(st.queue.is_empty());
+    assert_eq!(st.done[0].sources, [ShoutoutSource::Activity, ShoutoutSource::Raid]);
+    assert_eq!(st.cooldown_remaining_ms, 0);
+
+    engine.shoutout.reset_done();
+    deliver(&engine, "channel.follow", &user_event()).await;
+    assert!(engine.shoutout.status().queue.is_empty());
+    assert_eq!(engine.shoutout.status().done[0].sources, [ShoutoutSource::Activity]);
+}
+
+#[tokio::test]
+async fn moderator_wakes_the_sleeping_worker_when_the_last_guest_is_fulfilled() {
+    let (engine, _dir) = engine(RaidShoutoutMode::None);
+    connect(&engine, "host");
+    engine.shoutout.enqueue_manual("alice").unwrap();
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("outsider", 1)).await;
+    engine.shoutout.notify_handle().notified().await;
+    let mut waiting = Box::pin(engine.shoutout_step());
+    assert!(futures_util::poll!(&mut waiting).is_pending());
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("alice", 130)).await;
+    assert!(tokio::time::timeout(Duration::from_secs(2), waiting).await.unwrap());
+    assert!(!engine.shoutout_step().await);
+    assert!(engine.shoutout.status().current_id.is_none());
+}
+
+#[tokio::test]
+async fn expired_incoming_or_other_channels_shoutouts_leave_the_queue_alone() {
+    let (engine, _dir) = engine(RaidShoutoutMode::None);
+    connect(&engine, "host");
+    engine.shoutout.enqueue_manual("alice").unwrap();
+    let mut ev = moderator_shoutout("alice", 0);
+    deliver(&engine, "channel.shoutout.receive", &ev).await;
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("alice", 3605)).await;
+    ev["broadcaster_user_id"] = json!("elsewhere");
+    deliver(&engine, "channel.shoutout.create", &ev).await;
+    ev["broadcaster_user_id"] = json!("host");
+    ev["target_cooldown_ends_at"] = json!("invalid");
+    deliver(&engine, "channel.shoutout.create", &ev).await;
+    assert_eq!(engine.shoutout.status().queue.len(), 1);
+    assert_eq!(engine.shoutout.status().cooldown_remaining_ms, 0);
+
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("bob", 10)).await;
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("alice", 100)).await;
+    let st = engine.shoutout.status();
+    assert!(st.queue.is_empty() && st.done.is_empty());
+    assert!((105_000..=110_000).contains(&st.cooldown_remaining_ms));
+    engine.shoutout.enqueue_manual("waiting").unwrap();
+    engine.set_ids(None);
+    connect(&engine, "host");
+    assert_eq!(engine.shoutout.status().queue.len(), 1);
+    assert!(engine.shoutout.enqueue_manual("bob").is_err());
+    connect(&engine, "elsewhere");
+    deliver(&engine, "channel.shoutout.create", &moderator_shoutout("bob", 0)).await;
+    assert!(engine.shoutout.status().queue.is_empty());
+    assert_eq!(engine.shoutout.status().cooldown_remaining_ms, 0);
+    assert!(engine.shoutout.enqueue_manual("bob").is_ok());
 }

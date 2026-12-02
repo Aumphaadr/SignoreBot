@@ -17,6 +17,13 @@
   padding: 4px;
 }
 
+.chat-delivery { display:flex; flex-wrap:wrap; align-items:center; gap:12px; margin-bottom:16px; }
+.chat-delivery label { display:flex; align-items:center; gap:8px; }
+.chat-delivery select { width:auto; }
+.chat-delivery-warning, .chat-delivery-note { display:block; margin:0 0 12px; }
+.chat-delivery-warning { color:var(--warning); }
+.chat-delivery-note { color:var(--text-secondary); }
+
 .empty-components {
   text-align: center;
   padding: 40px 20px;

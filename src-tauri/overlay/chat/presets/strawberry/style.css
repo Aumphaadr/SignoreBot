@@ -1,0 +1,61 @@
+/* Узор бумаги, зубцы кружева и поля записок можно менять по отдельности. */
+#chat {
+  --paper: #fffaf5;
+  --ink: #452c3a;
+  --berry: color-mix(in srgb, var(--frame-accent-2) 65%, #4b293a);
+  display: grid; grid-template: auto minmax(0, 1fr) 12px / minmax(0, 1fr); gap: 6px;
+  padding: 8px 10px 0;
+  border: 3px solid var(--frame-accent-2); border-radius: 22px 22px 17px 17px;
+  background-color: color-mix(in srgb, var(--frame-accent) 33%, var(--paper));
+  color: var(--ink); font: 620 var(--font-size)/1.46 Comfortaa, sans-serif;
+}
+#chat[data-ornaments="true"] {
+  background-image: radial-gradient(circle, #fff9f4 1.4px, transparent 1.7px);
+  background-size: 10px 10px;
+}
+.ribbon {
+  display: flex; align-items: center; justify-content: center; gap: 10px;
+  margin-inline: 5px; padding: 5px 16px;
+  border-block: 1px dashed var(--berry);
+  background: var(--frame-accent); color: var(--frame-accent-ink);
+  clip-path: polygon(0 0, 100% 0, calc(100% - 7px) 50%, 100% 100%, 0 100%, 7px 50%);
+}
+.ribbon strong { font: 700 18px/1.25 Comfortaa, sans-serif; }
+.bow {
+  position: relative; flex: 0 0 38px; height: 24px;
+}
+.bow::before, .bow::after {
+  content: ""; position: absolute; top: 3px; width: 13px; height: 11px;
+  border: 2px solid var(--berry); background: linear-gradient(25deg, var(--frame-accent), var(--paper) 70%);
+}
+.bow::before { left: 1px; border-radius: 65% 80% 10% 70%; transform: rotate(-24deg); }
+.bow::after { right: 1px; border-radius: 80% 65% 70% 10%; transform: rotate(24deg); }
+.bow b::before {
+  content: ""; position: absolute; inset: 9px 7px 0; background: var(--berry);
+  clip-path: polygon(36% 0, 64% 0, 100% 100%, 74% 76%, 63% 100%, 50% 33%, 37% 100%, 26% 76%, 0 100%);
+}
+.bow b::after { content: ""; position: absolute; z-index: 1; inset: 6px 15px 10px; border: 1px solid var(--berry); border-radius: 3px; background: var(--paper); }
+.heart { color: var(--berry); font: 19px/1 Georgia, Jost, serif; }
+#log { gap: 5px; inset-inline: 2px; }
+.note {
+  align-self: flex-start; max-width: 100%; padding: .23em .65em;
+  border: 1px solid color-mix(in srgb, var(--frame-accent-2) 58%, var(--paper));
+  border-radius: 12px 12px 12px 3px; background: var(--paper);
+}
+.note[data-to-host="true"] { border-inline-start: 4px solid var(--berry); }
+.note [data-slot="name"] { color: var(--nick-dark); }
+.note [data-slot="name"]::after { content: ":"; }
+.note time { font-size: .7em; color: #675263; }
+.event, .quote { display: block; font-size: .78em; }
+.event { color: color-mix(in srgb, var(--frame-accent-2) 36%, #482139); }
+.quote { color: #665060; }
+.mention { color: #654680; }
+.mention.to-host { color: var(--frame-accent-ink); background: var(--frame-accent); }
+.lace { display: grid; align-items: end; }
+.lace span {
+  height: 10px; border-bottom: 2px solid var(--frame-accent-2);
+  background: radial-gradient(circle at 50% 100%, var(--frame-accent) 2px, var(--paper) 2.5px 6px, var(--frame-accent-2) 6.5px 7.5px, transparent 8px) left bottom / 16px 9px repeat-x;
+}
+#chat[data-clear-canvas="true"] { background: transparent; }
+#chat[data-motion="true"] .arriving { animation: slip .22s ease-out; }
+@keyframes slip { from { opacity: 0; transform: translateY(3px); } }

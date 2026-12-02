@@ -14,4 +14,9 @@
 @font-face{font-family:"Lobster";src:url("../../src-tauri/fonts/Lobster.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Neucha";src:url("../../src-tauri/fonts/Neucha.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
 @font-face{font-family:"Handjet";src:url("../../src-tauri/fonts/Handjet.ttf") format("truetype");font-weight:100 900;font-style:normal;font-display:swap}
+@font-face{font-family:"Press Start 2P";src:url("../../src-tauri/fonts/PressStart2P-Regular.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Code Pro";src:url("../../src-tauri/fonts/SourceCodePro-Regular.woff2") format("woff2");font-weight:400;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Code Pro";src:url("../../src-tauri/fonts/SourceCodePro-Semibold.woff2") format("woff2");font-weight:600;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Code Pro";src:url("../../src-tauri/fonts/SourceCodePro-Bold.woff2") format("woff2");font-weight:700;font-style:normal;font-display:swap}
+@font-face{font-family:"Source Code Pro";src:url("../../src-tauri/fonts/SourceCodePro-It.woff2") format("woff2");font-weight:400;font-style:italic;font-display:swap}
 @font-face{font-family:"Rubik Mono One";src:url("../../src-tauri/fonts/RubikMonoOne.ttf") format("truetype");font-weight:400;font-style:normal;font-display:swap}

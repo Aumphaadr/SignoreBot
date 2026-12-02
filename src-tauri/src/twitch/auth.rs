@@ -35,6 +35,8 @@ pub const BOT_SCOPES: &[&str] = &[
     "moderator:manage:shoutouts",
 ];
 
+pub const ANNOUNCEMENTS_SCOPE: &str = "moderator:manage:announcements";
+
 #[derive(Debug, Clone, Deserialize, Serialize, ts_rs::TS)]
 #[serde(rename_all(serialize = "camelCase", deserialize = "snake_case"))]
 #[ts(export, export_to = "api.ts", rename_all = "camelCase")]

@@ -12,7 +12,6 @@ import Tooltip from "../Tooltip";
 import { VariableBadges } from "./VariableBadge";
 import "./MediaEditor.css";
 import "../../../src-tauri/overlay/overlay.css";
-import "../../styles/overlay-fonts.css";
 import FontPicker from "./FontPicker";
 
 type Kind = ReturnType<typeof fileKind>;

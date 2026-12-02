@@ -24,6 +24,7 @@ fn chat(login: &str, text: &str) -> TwitchEvent {
         is_vip: false,
         is_subscriber: false,
         reward_id: None,
+        is_announcement: false,
         reply_parent: None,
     })
 }
@@ -92,6 +93,7 @@ fn msg(message_id: &str, user_id: &str, text: &str) -> TwitchEvent {
         is_vip: false,
         is_subscriber: false,
         reward_id: None,
+        is_announcement: false,
         reply_parent: None,
     })
 }
@@ -267,7 +269,7 @@ async fn unavailable_overlay_records_pending_redemption() {
     let helix = Arc::new(Helix::new(Arc::clone(&auth)));
     let hub = OverlayHub::new();
     let engine = Engine::new(config, auth, helix, hub.clone(), paths.deleted_messages_log());
-    engine.dispatch(TwitchEvent::Redemption { redemption_id: "red-1".into(), reward_id: "rw-1".into(), reward_title: "Бу!".into(), user_name: "carol".into(), user_input: String::new() }).await;
+    engine.dispatch(TwitchEvent::Redemption { user_id: "1".into(), redemption_id: "red-1".into(), reward_id: "rw-1".into(), reward_title: "Бу!".into(), user_name: "carol".into(), user_input: String::new() }).await;
     let list = engine.redemptions();
     assert_eq!(list.len(), 1);
     assert_eq!(list[0].status, "pending");
@@ -302,8 +304,8 @@ async fn refund_reward_does_not_queue_media() {
     let helix = Arc::new(Helix::new(Arc::clone(&auth)));
     let hub = OverlayHub::new();
     let engine = Engine::new(config, auth, helix, hub.clone(), paths.deleted_messages_log());
-    engine.dispatch(TwitchEvent::Redemption { redemption_id: "r1".into(), reward_id: "rw-1".into(), reward_title: "Привет".into(), user_name: "dan".into(), user_input: String::new() }).await;
-    engine.dispatch(TwitchEvent::Redemption { redemption_id: "r2".into(), reward_id: "rw-2".into(), reward_title: "Обычная".into(), user_name: "eve".into(), user_input: String::new() }).await;
+    engine.dispatch(TwitchEvent::Redemption { user_id: "1".into(), redemption_id: "r1".into(), reward_id: "rw-1".into(), reward_title: "Привет".into(), user_name: "dan".into(), user_input: String::new() }).await;
+    engine.dispatch(TwitchEvent::Redemption { user_id: "1".into(), redemption_id: "r2".into(), reward_id: "rw-2".into(), reward_title: "Обычная".into(), user_name: "eve".into(), user_input: String::new() }).await;
     // возврат без прав не прошёл, но запись есть; обычная награда — тоже в списке
     assert_eq!(engine.redemptions().len(), 2);
     // оверлей подключился: приходит только медиа обычной награды
@@ -338,7 +340,7 @@ async fn chat_first_redemption_still_recorded() {
     engine.dispatch(m).await;
     assert!(engine.redemptions().is_empty(), "по чату id погашения нет — записи быть не должно");
     // следом — событие погашения с тем же зрителем и текстом
-    engine.dispatch(TwitchEvent::Redemption { redemption_id: "red-9".into(), reward_id: "rw-1".into(), reward_title: "Скажи".into(), user_name: "frank".into(), user_input: "привет всем".into() }).await;
+    engine.dispatch(TwitchEvent::Redemption { user_id: "1".into(), redemption_id: "red-9".into(), reward_id: "rw-1".into(), reward_title: "Скажи".into(), user_name: "frank".into(), user_input: "привет всем".into() }).await;
     let list = engine.redemptions();
     assert_eq!(list.len(), 1, "учёт погашения должен довершиться по EventSub");
     assert_eq!(list[0].redemption_id, "red-9");

@@ -193,11 +193,8 @@
 .media-preview-modal { display: flex; flex-direction: column; align-items: center; }
 .media-preview-modal img, .media-preview-modal video { max-width: 100%; max-height: 60vh; border-radius: 8px; background: repeating-conic-gradient(#2a2a2a 0 25%, #1e1e1e 0 50%) 0 0 / 24px 24px; }
 .media-preview-modal audio { width: 100%; }
-.media-tab { display: flex; flex-direction: column; height: calc(100vh - 48px); }
-.media-tab .commands-header { flex: 0 0 auto; }
-.media-tab-browser { flex: 1 1 auto; min-height: 0; max-height: none; display: flex; flex-direction: column; overflow: hidden; }
-.media-tab-browser .file-browser-header { flex: 0 0 auto; }
-.media-tab-browser .files-grid { max-height: none; flex: 1 1 auto; min-height: 0; overflow-y: auto; align-content: start; padding-right: 10px; }
+.media-tab { display: flex; flex-direction: column; }
+.media-tab-browser, .media-tab-browser .files-grid { max-height: none; overflow: visible; }
 
 .files-grid {
   display: grid;
@@ -1009,7 +1006,7 @@
 .media-file-sets { display: flex; flex-direction: column; gap: 6px; }
 .media-file-set-row { gap: 10px; }
 /* Вкладка «Медиа»: карточки шире, имя файла не схлопывается из-за капсул наборов */
-.media-tab-browser .files-grid { grid-template-columns: repeat(auto-fill, minmax(340px, 1fr)); }
+.media-tab-browser .files-grid { grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); }
 .media-tab-browser .file-item .badge { flex-shrink: 0; max-width: 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .media-tab-browser .file-name { min-width: 90px; }
 /* Одна высота у поля и кнопки в блоке наборов и в окне «В набор…» */

@@ -4258,13 +4258,14 @@ dependencies = [
 
 [[package]]
 name = "signorebot"
-version = "1.0.7"
+version = "1.0.8"
 dependencies = [
  "aho-corasick",
  "anyhow",
  "axum",
  "base64 0.22.1",
  "chrono",
+ "color_quant",
  "futures-util",
  "gtk",
  "image",
@@ -4276,6 +4277,7 @@ dependencies = [
  "obws",
  "open",
  "parking_lot",
+ "png 0.18.1",
  "rand 0.8.8",
  "regex",
  "reqwest 0.12.28",

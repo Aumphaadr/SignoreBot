@@ -39,6 +39,7 @@ pub struct Config {
     pub media_sets: Vec<MediaSet>,
     pub obs: ObsSettings,
     pub notes: Vec<Note>,
+    pub chat_overlay: super::ChatOverlayConfig,
     pub chat_reader: ChatReaderSettings,
     pub updates: UpdateSettings,
     pub app: AppSettings,
@@ -62,6 +63,7 @@ impl Default for Config {
             media_sets: vec![],
             obs: ObsSettings::default(),
             notes: vec![],
+            chat_overlay: Default::default(),
             chat_reader: ChatReaderSettings::default(),
             updates: UpdateSettings::default(),
             app: AppSettings::default(),
@@ -229,7 +231,19 @@ pub struct Response {
 pub struct ChatResponse {
     pub enabled: bool,
     pub components: Vec<Component>,
+    pub delivery: ChatDelivery,
+    pub announcement_color: AnnouncementColor,
 }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq, Default)]
+#[serde(rename_all = "camelCase")]
+#[ts(export, export_to = "config.ts")]
+pub enum ChatDelivery { #[default] Message, Reply, Announcement }
+
+#[derive(Debug, Clone, Copy, Serialize, Deserialize, TS, PartialEq, Eq, Default)]
+#[serde(rename_all = "lowercase")]
+#[ts(export, export_to = "config.ts")]
+pub enum AnnouncementColor { #[default] Primary, Blue, Green, Orange, Purple }
 
 /// Элемент чат-сообщения. Сообщение = конкатенация без разделителей.
 #[derive(Debug, Clone, Serialize, Deserialize, TS, PartialEq)]
@@ -414,10 +428,19 @@ pub struct Command {
     /// Кулдаун на одного зрителя, с (0 — нет).
     #[serde(default)]
     pub cooldown_user_sec: u32,
-    /// Отвечать реплаем на сообщение зрителя, а не обычным сообщением.
-    #[serde(default)]
-    pub reply: bool,
     pub response: Response,
+    // Время первого сохранения в RFC 3339. У команд из старых конфигов — время переноса.
+    #[serde(deserialize_with = "read_command_date")]
+    pub created_at: String,
+}
+
+// В импортированном файле дата может отсутствовать или быть null. Остальные
+// настройки команды в этом случае пригодны, дату заполнит normalize.
+fn read_command_date<'de, D: serde::Deserializer<'de>>(input: D) -> Result<String, D::Error> {
+    Ok(match serde_json::Value::deserialize(input)? {
+        serde_json::Value::String(date) => date,
+        _ => String::new(),
+    })
 }
 
 impl Default for Command {
@@ -428,8 +451,9 @@ impl Default for Command {
             name: String::new(),
             aliases: vec![],
             permissions: vec![],
-            cooldown_sec: 0, cooldown_user_sec: 0, reply: false,
+            cooldown_sec: 0, cooldown_user_sec: 0,
             response: Response::default(),
+            created_at: String::new(),
         }
     }
 }
@@ -753,7 +777,8 @@ pub fn random_key() -> String {
 
 impl Config {
     /// Нормализация после загрузки/правки: дефолты, порядок, ограничения.
-    pub fn normalize(&mut self) {
+    /// Возвращает true, если при загрузке нужно записать назначенные даты команд.
+    pub fn normalize(&mut self) -> bool {
         self.version = CONFIG_VERSION;
         self.chat_reader.font_size = self.chat_reader.font_size.clamp(14, 32);
         if !["read", "moderation", "twitch"].contains(&self.chat_reader.mode.as_str()) { self.chat_reader.mode = "read".into(); }
@@ -777,12 +802,17 @@ impl Config {
         // имя и алиас не могут повторяться между командами (первая побеждает,
         // повторное имя получает суффикс, повторный алиас отбрасывается).
         let mut taken: std::collections::HashSet<String> = std::collections::HashSet::new();
+        let mut command_timestamp = None;
         for c in &mut self.commands {
             // Пробелы внутри имени делают команду недостижимой («!my cmd» никогда
             // не совпадёт с первым словом сообщения) — склеиваем.
             c.name = c.name.trim().trim_start_matches('!').to_lowercase().split_whitespace().collect::<Vec<_>>().join("");
             if c.name.is_empty() {
                 continue;
+            }
+            if chrono::DateTime::parse_from_rfc3339(&c.created_at).is_err() {
+                let stamp = command_timestamp.get_or_insert_with(|| chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true));
+                c.created_at.clone_from(stamp);
             }
             if taken.contains(&c.name) {
                 let base = c.name.clone();
@@ -829,9 +859,15 @@ impl Config {
             }
             p.offset_sec %= p.interval_sec;
             p.response.media.volume = p.response.media.volume.min(100);
+            if p.response.chat.delivery == ChatDelivery::Reply {
+                p.response.chat.delivery = ChatDelivery::Message;
+            }
         }
-        for e in self.events.values_mut() {
+        for (kind, e) in &mut self.events {
             e.response.media.volume = e.response.media.volume.min(100);
+            if (kind == "follow" || kind.starts_with("hypeTrain")) && e.response.chat.delivery == ChatDelivery::Reply {
+                e.response.chat.delivery = ChatDelivery::Message;
+            }
         }
         self.shoutout.auto_list =
             self.shoutout.auto_list.iter().map(|s| s.trim().trim_start_matches('@').to_lowercase()).filter(|s| !s.is_empty()).collect();
@@ -866,6 +902,7 @@ impl Config {
             used_paths.insert(p.clone());
             o.path = p;
         }
+        self.chat_overlay.normalize(&self.overlays);
         if self.obs.url.trim().is_empty() {
             self.obs.url = "ws://127.0.0.1:4455".into();
         }
@@ -874,6 +911,7 @@ impl Config {
                 n.id = new_id("note");
             }
         }
+        command_timestamp.is_some()
     }
 
     pub fn overlay_by_id(&self, id: &str) -> Option<&Overlay> {

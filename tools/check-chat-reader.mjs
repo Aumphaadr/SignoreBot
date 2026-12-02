@@ -38,7 +38,7 @@ try {
     localStorage.setItem('signorebot.tab','reader');
     window.calls=[]; window.callbacks=new Map(); let next=0; const listeners=new Map();
     const p={mode:'read',autoScroll:true,tracking:true,badges:true,timestamps:false,fontSize:19,highlightOwn:true,showEvents:true,ignoreOwnBot:true,ignoredLogins:[]};
-    window.cfg={version:2,chatReader:p,mediaSets:[],rewards:[{id:'r',rewardId:'rw',rewardTitle:'Приветствие',enabled:true,response:{chat:{enabled:true,components:[]},media:{enabled:false}}}],app:{uiZoom:100,notificationSeconds:3,notificationsSticky:false},notes:[],updates:{enabled:false},commands:[],accounts:{sameAccount:false}};
+    window.cfg={version:2,chatReader:p,chatOverlay:{styles:[],outputs:{}},mediaSets:[],rewards:[{id:'r',rewardId:'rw',rewardTitle:'Приветствие',enabled:true,response:{chat:{enabled:true,components:[]},media:{enabled:false}}}],app:{uiZoom:100,notificationSeconds:3,notificationsSticky:false},notes:[],updates:{enabled:false},commands:[],accounts:{sameAccount:false}};
     const rewardNames=['Приветствие','Показать мем','Музыкальная пауза','Танец','Тишина','Выбрать игру'];
     cfg.rewards=rewardNames.map((title,i)=>({id:'r'+i,rewardId:'rw'+i,rewardTitle:title,enabled:true,response:{chat:{enabled:true,components:[]},media:{enabled:false}}}));
     const image='data:image/svg+xml,'+encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64"><path fill="white" d="m32 4 8 17 19 3-14 13 3 19-16-9-16 9 3-19L5 24l19-3z"/></svg>');
@@ -47,6 +47,7 @@ try {
     channelRewards.push({...channelRewards[0],id:'rw-text',title:'Вопрос без настроенной реакции',cost:50,requiresInput:true,prompt:'Задайте вопрос'});
     window.st={broadcaster:account('host','host'),bot:account('bot','bot'),running:true,eventsub:{connected:true},authSetup:{sameAccount:false},server:{},overlays:[],migration:null,version:'1.0.7-dev',overlayAlert:null,obsProblem:null,update:null};
     window.row=(id,extra={})=>({id:'chat:'+id,messageId:id,timestamp:1794045600000,userId:'u'+id,login:'viewer'+id,name:'Viewer'+id,color:'#9090e0',text:'Сообщение '+id,fragments:[],badges:[],reply:null,event:'',rewardId:'',isReward:false,deleted:false,read:false,sentByBot:false,...extra});
+    window.chatRow=id=>document.querySelector('[data-message-id="chat:'+id+'"]');
     window.hist={channelId:'host',generation:1,revision:1,entries:Array.from({length:70},(_,i)=>row(String(i)))};
     hist.entries[63]=row('63',{isReward:true,rewardId:'rw0',event:'Награда · Приветствие',text:'Текст от зрителя'});
     hist.entries[64]=row('64',{isReward:true,rewardId:'rw1',event:'Награда · Показать мем',text:'',messageId:''});
@@ -77,8 +78,17 @@ try {
   for (let i = 0; i < 60; i++) { if (await evaluate('!!document.querySelector(".reader-row")')) break; await delay(100); }
   const check = async (name, expr) => { assert.equal(await evaluate(expr), true, name); checks.push(name); };
   const click = (label) => evaluate(`Array.from(document.querySelectorAll('button')).find(b=>b.textContent.trim()===${JSON.stringify(label)}).click()`);
+  const mouse = (type, point, extra = {}) => call('Input.dispatchMouseEvent', { type, ...point, ...extra });
+  const clickAt = async (point) => {
+    await mouse('mousePressed', point, { button: 'left', clickCount: 1 });
+    await mouse('mouseReleased', point, { button: 'left', clickCount: 1 });
+  };
+  const pressKey = async (key, code) => {
+    await call('Input.dispatchKeyEvent', { type: 'keyDown', key, code });
+    await call('Input.dispatchKeyEvent', { type: 'keyUp', key, code });
+  };
   const screenshot = async (name) => { await evaluate("document.querySelectorAll('.notification-close:not([title])').forEach(b=>b.click())"); await delay(250); const r = await call('Page.captureScreenshot', { format: 'png' }); await writeFile(out + '/' + name + '.png', Buffer.from(r.data, 'base64')); };
-  await check('sidebar placement', `(()=>{const names=[...document.querySelectorAll('.sidebar-btn-label')].map(e=>e.textContent);return names.indexOf('Читать чат')===names.indexOf('Медиа')+1&&names.indexOf('Заметки')===names.indexOf('Читать чат')+1})()`);
+  await check('sidebar placement', `(()=>{const names=[...document.querySelectorAll('.sidebar-btn-label')].map(e=>e.textContent);return names.indexOf('Читать чат')===names.indexOf('Медиа')+1&&names.indexOf('Оверлей чата')===names.indexOf('Читать чат')+1&&names.indexOf('Заметки')===names.indexOf('Оверлей чата')+1})()`);
   await check('streamer mentions/replies differ from other mentions', `document.querySelectorAll('.reader-row.for-us').length===2&&document.querySelectorAll('.reader-mention.own').length===1&&document.querySelectorAll('.reader-mention:not(.own)').length===1`);
   await check('external bots count as unread until explicitly excluded', `document.querySelectorAll('.reader-row').length===70&&document.querySelector('.reader-toolbar strong').textContent==='69'`);
   await check('real reader uses viewport without outer page scroll', `(()=>{const e=document.querySelector('.main-content');return e.scrollHeight<=e.clientHeight+1})()`);
@@ -98,14 +108,46 @@ try {
   const beforeRead = await evaluate('hist.entries.filter(e=>e.read).length');
   await evaluate('document.querySelector(".reader-jump").click()'); await delay(100);
   assert.equal(await evaluate('hist.entries.filter(e=>e.read).length'), beforeRead, 'jump never marks read'); checks.push('jump never marks read');
+
+  await check('reading mode has no separate message buttons', `!document.querySelector('.reader-row button')`);
+  const unreadBefore = await evaluate(`Number(document.querySelector('.reader-toolbar strong').textContent)`);
+  const padding = await evaluate(`(()=>{const row=chatRow(65);row.scrollIntoView({block:'center'});const r=row.getBoundingClientRect();return {x:r.right-3,y:r.top+3}})()`);
+  await clickAt(padding);
+  await check('clicking row padding marks just that message', `hist.entries.filter(e=>e.read).length===1 && hist.entries[65].read && Number(document.querySelector('.reader-toolbar strong').textContent)===${unreadBefore - 1}`);
+  await check('read mentions keep their highlight and lose the unread stripe', `chatRow(65).matches('.for-us:not(.unread)') && getComputedStyle(chatRow(65)).borderLeftColor!==getComputedStyle(chatRow(67)).borderLeftColor`);
+  await evaluate(`chatRow(65).querySelector('.reader-mention').click()`);
+  await check('clicking message content restores unread', `!hist.entries[65].read && chatRow(65).classList.contains('unread') && Number(document.querySelector('.reader-toolbar strong').textContent)===${unreadBefore}`);
+
+  const nick = await evaluate(`(()=>{const r=chatRow(67).querySelector('.reader-nickname').getBoundingClientRect();return {start:{x:r.left+1,y:r.top+r.height/2},end:{x:r.right-2,y:r.top+r.height/2}}})()`);
+  await mouse('mousePressed', nick.start, { button: 'left', clickCount: 1 });
+  await mouse('mouseMoved', nick.end, { button: 'left', buttons: 1 });
+  await mouse('mouseReleased', nick.end, { button: 'left', clickCount: 1 });
+  assert.match(await evaluate('getSelection().toString()'), /iewer6/, 'drag selects chat text');
+  await check('dragging selects chat text without marking the row', `!hist.entries[67].read`);
+  await evaluate(`getSelection().removeAllRanges();chatRow(66).querySelector('[role=button]').focus()`);
+  await pressKey(' ', 'Space');
+  await check('Space marks the focused message', `hist.entries[66].read && document.activeElement.getAttribute('aria-pressed')==='true'`);
+  await pressKey('Enter', 'Enter');
+  await check('Enter restores unread on the same message', `!hist.entries[66].read && document.activeElement.getAttribute('aria-pressed')==='false'`);
+
+  await evaluate(`document.querySelector('.reader-toolbar input').click()`);
+  await evaluate(`chatRow(64).querySelector('.reader-event-label').click()`);
+  await check('unread filter removes only the clicked event', `hist.entries[64].read && !chatRow(64) && !!chatRow(63) && document.querySelectorAll('.reader-row').length===${unreadBefore - 1}`);
+  await evaluate(`document.querySelector('.reader-toolbar input').click()`);
+  await evaluate(`chatRow(68).querySelector('.reader-message').click()`);
+  await check('excluded messages cannot be marked by clicking or focusing', `!chatRow(68).querySelector('[tabindex]') && !hist.entries[68].read`);
+
   await click('С модерацией'); await delay(350);
-  await check('moderation left, read right', `(()=>{const r=document.querySelector('.reader-row');const m=r.querySelector('.reader-mod-buttons').getBoundingClientRect(),b=r.querySelector('.reader-message-body').getBoundingClientRect(),c=r.querySelector('.reader-read').getBoundingClientRect();return m.right<=b.left&&c.left>=b.right})()`);
+  await check('only moderation buttons sit beside the message', `(()=>{const r=chatRow(67),m=r.querySelector('.reader-mod-buttons'),b=r.querySelector('.reader-message-body');return m.getBoundingClientRect().right<=b.getBoundingClientRect().left && m.children.length===4 && r.querySelectorAll('button').length===4 && !b.contains(m)})()`);
   await screenshot('02-moderation');
   await check('moderation glyphs are centered in both axes', `(()=>{return [...document.querySelectorAll('.reader-row:first-child .reader-mod-buttons button')].every(b=>{const a=b.getBoundingClientRect(),i=b.querySelector('svg').getBoundingClientRect();return Math.abs(a.x+a.width/2-i.x-i.width/2)<=.5&&Math.abs(a.y+a.height/2-i.y-i.height/2)<=.5})})()`);
   await check('viewer rewards use their pictures instead of moderator actions', `['chat:63','chat:64'].every(id=>{const e=document.querySelector('[data-message-id="'+id+'"]');return !!e.querySelector('.reader-reward-marker img')&&!e.querySelector('.reader-mod-buttons button')})`);
+  await evaluate(`chatRow(63).querySelector('.reader-reward-marker img').click()`);
+  await check('clicking reward artwork in moderation mode marks the reward', `hist.entries[63].read && !chatRow(63).classList.contains('unread')`);
 
   await check('warning lies between deletion and timeout', `(()=>{const a=[...document.querySelector('.reader-row .reader-mod-buttons').children].map(b=>b.getAttribute('aria-label').split(':')[0]);return a.join(',')==='Удалить сообщение,Предупредить,Выдать мут,Забанить'})()`);
-  await evaluate(`document.querySelector('[data-message-id="chat:67"] button[aria-label^="Предупредить"]').click()`);await delay(30);
+  const warningIcon = await evaluate(`(()=>{const icon=chatRow(67).querySelector('button[aria-label^="Предупредить"] svg');icon.scrollIntoView({block:'center'});const r=icon.getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}})()`);
+  await clickAt(warningIcon);await delay(30);
   await check('warning requires a reason before confirmation', `document.querySelector('.reader-action-buttons button.warning').disabled&&document.querySelector('input[aria-label="Причина модерации"]').required`);
   await evaluate(`{const el=document.querySelector('input[aria-label="Причина модерации"]');Object.getOwnPropertyDescriptor(HTMLInputElement.prototype,'value').set.call(el,'Без спойлеров');el.dispatchEvent(new Event('input',{bubbles:true}))}`);await delay(20);
   await screenshot('05-warning');
@@ -119,6 +161,7 @@ try {
   await check('failed moderation retains dialog and reports error', `document.querySelector('.reader-action-error').textContent.includes('нет прав')&&document.querySelector('.reader-action').textContent.includes('Viewer67')`);
   await evaluate('window.rejectAction=false'); await click('Выдать мут Viewer67'); await delay(150);
   await check('moderation sends fixed message ID', `calls.filter(c=>c.cmd==='chat_moderate'&&c.args.action==='timeout').every(c=>c.args.id==='chat:67'&&c.args.generation===1&&c.args.seconds===600)`);
+  await check('moderator actions leave message read state alone', `!hist.entries[67].read && !calls.some(c=>c.cmd==='chat_mark' && c.args.ids.includes('chat:67'))`);
   await evaluate(`document.querySelector('button[aria-label="Настройки читалки"]').click()`); await delay(50);
   await screenshot('03-settings');
   await check('unread exclusions start with an empty editor', `document.querySelector('.reader-ignored textarea').value===''`);
@@ -127,6 +170,11 @@ try {
 
   await evaluate(`{const el=document.querySelector('.reader-ignored textarea');Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype,'value').set.call(el,'StreamElements, NewBot,');el.dispatchEvent(new Event('input',{bubbles:true}));}`); await delay(350);
   await check('ignored-nick editor preserves separator while typing', `document.querySelector('.reader-ignored textarea').value.endsWith(',')`);
+  await evaluate(`document.querySelector('.reader-settings input[aria-label="Отмечать прочитанные сообщения"]').click()`); await delay(350);
+  await evaluate(`document.querySelector('.modal-close-btn').click();chatRow(67).querySelector('.reader-reply').click()`);
+  await check('turning tracking off disables row activation', `!document.querySelector('.reader-row [aria-pressed]') && !hist.entries[67].read`);
+  await evaluate(`document.querySelector('button[aria-label="Настройки читалки"]').click()`);
+  await evaluate(`document.querySelector('.reader-settings input[aria-label="Отмечать прочитанные сообщения"]').click()`); await delay(350);
   await evaluate('document.querySelector(".modal-close-btn").click()');
   await click('Награды за баллы');await delay(150);
   await check('rewards load live channel artwork and form three columns', `(()=>{const a=[...document.querySelectorAll('.reader-reward-tile')].map(e=>e.getBoundingClientRect());return a.length===7&&Math.abs(a[0].width-a[0].height)<1&&a[0].top===a[1].top&&a[1].top===a[2].top&&a[3].top>a[0].top&&document.querySelectorAll('.reader-reward-art img').length===7})()`);

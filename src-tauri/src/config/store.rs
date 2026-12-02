@@ -57,7 +57,8 @@ pub fn load_or_create(paths: &AppPaths) -> Result<Loaded, StoreError> {
         }
     };
     let migrated = report.from_version != super::schema::CONFIG_VERSION;
-    if migrated {
+    // У старых файлов v2 перенос дат тоже требует однократной записи.
+    if migrated || !report.notes.is_empty() {
         backup_file(paths, &file, &format!("v{}", report.from_version))?;
         save(paths, &cfg)?;
     }
@@ -154,6 +155,40 @@ mod tests {
         let l = load_or_create(&paths).unwrap();
         assert!(l.report.is_none());
         assert_eq!(l.config.version, 2);
+    }
+
+    #[test]
+    fn legacy_command_dates_are_saved_together_on_first_load() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path());
+        paths.ensure_dirs().unwrap();
+        let original = r#"{"version":2,"commands":[{"id":"z","name":"z"},{"id":"a","name":"a","createdAt":null},{"id":"b","name":"b","createdAt":"2025-01-02T03:04:05+05:00"}]}"#;
+        std::fs::write(paths.config_file(), original).unwrap();
+        let before = chrono::Utc::now().timestamp_millis();
+        let loaded = load_or_create(&paths).unwrap();
+        let commands = &loaded.config.commands;
+        assert_eq!(commands.iter().map(|c| c.id.as_str()).collect::<Vec<_>>(), ["z", "a", "b"]);
+        let stamp = chrono::DateTime::parse_from_rfc3339(&commands[0].created_at).unwrap();
+        assert!((before..=chrono::Utc::now().timestamp_millis()).contains(&stamp.timestamp_millis()));
+        assert_eq!(commands[0].created_at, commands[1].created_at);
+        assert_eq!(commands[2].created_at, "2025-01-02T03:04:05+05:00");
+
+        let on_disk = std::fs::read_to_string(paths.config_file()).unwrap();
+        let (persisted, report) = parse_document(&on_disk).unwrap();
+        assert!(report.notes.is_empty());
+        assert_eq!(persisted.commands, *commands);
+        assert_eq!(load_or_create(&paths).unwrap().config.commands, *commands);
+        let backups: Vec<_> = std::fs::read_dir(paths.backups_dir()).unwrap().collect();
+        assert_eq!(backups.len(), 1);
+        assert_eq!(std::fs::read_to_string(backups[0].as_ref().unwrap().path()).unwrap(), original);
+
+        let mut edited = loaded.config.clone();
+        edited.commands[0].name = "renamed".into();
+        edited.commands[0].enabled = false;
+        edited.normalize();
+        let (imported, _) = parse_document(&export_document(&edited).to_string()).unwrap();
+        assert_eq!(imported.commands[0].created_at, commands[0].created_at);
+        assert_eq!(imported.commands, edited.commands);
     }
 
     #[test]

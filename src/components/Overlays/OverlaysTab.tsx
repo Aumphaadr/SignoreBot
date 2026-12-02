@@ -55,6 +55,7 @@ export default function OverlaysTab() {
   const obs = config.obs;
   const [newName, setNewName] = useState("");
   const [newPath, setNewPath] = useState("");
+  const [newSource, setNewSource] = useState("");
   const [pathEdited, setPathEdited] = useState(false);
   const [sources, setSources] = useState<ObsSource[] | null>(null);
   const [busy, setBusy] = useState(false);
@@ -62,7 +63,7 @@ export default function OverlaysTab() {
   const [pathDrafts, setPathDrafts] = useState<Record<string, string>>({});
 
   const setObs = (patch: Partial<typeof obs>) => setSection("obs", { ...obs, ...patch });
-  const statusOf = (o: Overlay) => status?.overlays.find((s) => s.id === o.id);
+  const statusOf = (o: Overlay) => status?.overlays.find((s) => s.id === o.id && s.path === o.path);
 
   const add = () => {
     if (!newName.trim()) return void showNotification("Введите название оверлея!", NOTIFICATION_TYPES.WARNING, 2000);
@@ -71,8 +72,13 @@ export default function OverlaysTab() {
     if (overlays.some((o) => o.path === path)) return void showNotification("Оверлей с таким адресом уже существует!", NOTIFICATION_TYPES.ERROR, 3000);
     const o: Overlay = { id: newId("overlay"), name: newName.trim(), path, fallback: null, fallbackEnabled: false };
     setSection("overlays", [...overlays, o]);
-    if (!obs.browserSources.some((b) => b.overlayPath === path)) setObs({ browserSources: [...obs.browserSources, { overlayPath: path, inputName: `Overlay ${o.name}` }] });
-    setNewName(""); setNewPath(""); setPathEdited(false);
+    const inputName = newSource.trim();
+    const previous = obs.browserSources.find(b => b.overlayPath === path);
+    if (inputName || !previous) setObs({ browserSources: [
+      ...obs.browserSources.filter(b => b.overlayPath !== path),
+      { overlayPath: path, inputName: inputName || `Overlay ${o.name}` },
+    ] });
+    setNewName(""); setNewPath(""); setNewSource(""); setPathEdited(false);
     showNotification(`Оверлей «${o.name}» создан`, NOTIFICATION_TYPES.SUCCESS, 2000);
   };
   const remove = (o: Overlay) => showConfirm(`Удалить оверлей «${o.name}»?\n\nРеакции, привязанные к нему, начнут играть на всех оверлеях.`, () => {
@@ -138,6 +144,7 @@ export default function OverlaysTab() {
         )}
       </div>
 
+      {browserSources.length > 0 && <datalist id="obs-browser-sources">{browserSources.map((x) => <option key={x.inputName} value={x.inputName} />)}</datalist>}
       <div className="overlays-list">
         {overlays.length === 0 && <div className="empty-overlays"><p><Icon name="inbox" /> Оверлеи не созданы</p><p className="hint">Создайте первый оверлей, чтобы начать</p></div>}
         {overlays.map((o) => {
@@ -160,7 +167,7 @@ export default function OverlaysTab() {
                 <div className="overlay-field">
                   <label>Browser Source в OBS <Tooltip text="Имя источника в OBS точно как в списке источников OBS — по нему бот перезагружает страницу и прописывает адрес. При включённой интеграции список подставляется из OBS; кнопка «Подобрать по адресам» в блоке OBS заполняет поле сама." /></label>
                   <input type="text" list="obs-browser-sources" value={bs?.inputName ?? ""} placeholder={`Overlay ${o.name}`} onChange={(e) => setObs({ browserSources: bs ? obs.browserSources.map((b) => (b.overlayPath === o.path ? { ...b, inputName: e.target.value } : b)) : [...obs.browserSources, { overlayPath: o.path, inputName: e.target.value }] })} className="overlay-name-input" />
-                  {browserSources.length > 0 && <datalist id="obs-browser-sources">{browserSources.map((x) => <option key={x.inputName} value={x.inputName} />)}</datalist>}
+
                 </div>
               </div>
               <div className="overlay-card-url">
@@ -194,10 +201,15 @@ export default function OverlaysTab() {
       <div className="add-overlay-form">
         <h3><Icon name="plus" /> Новый оверлей</h3>
         <div className="add-overlay-fields">
-          <div className="add-overlay-field"><label>Название</label><input type="text" value={newName} onChange={(e) => { setNewName(e.target.value); if (!pathEdited) setNewPath(sanitize(e.target.value)); }} placeholder="Например: Алерты" className="add-overlay-input" /></div>
+          <div className="add-overlay-field"><label htmlFor="new-overlay-name">Название</label><input id="new-overlay-name" type="text" value={newName} onChange={(e) => { setNewName(e.target.value); if (!pathEdited) setNewPath(sanitize(e.target.value)); }} placeholder="Например: Алерты" className="add-overlay-input" /></div>
           <div className="add-overlay-field">
-            <label>Адрес <Tooltip text="Только латинские буквы, цифры, дефис и подчёркивание" /></label>
-            <div className="overlay-path-group"><span className="path-prefix">/overlay/</span><input type="text" value={newPath} onChange={(e) => { setPathEdited(true); setNewPath(sanitize(e.target.value)); }} placeholder="alerts" className="add-overlay-path-input" /></div>
+            <label htmlFor="new-overlay-path">Адрес <Tooltip text="Только латинские буквы, цифры, дефис и подчёркивание" /></label>
+            <div className="overlay-path-group"><span className="path-prefix">/overlay/</span><input id="new-overlay-path" type="text" value={newPath} onChange={(e) => { setPathEdited(true); setNewPath(sanitize(e.target.value)); }} placeholder="alerts" className="add-overlay-path-input" /></div>
+          </div>
+          <div className="add-overlay-field">
+            <label htmlFor="new-obs-source">Browser Source в OBS <small>(необязательно)</small></label>
+            <input id="new-obs-source" type="text" list="obs-browser-sources" value={newSource}
+              onChange={e => setNewSource(e.target.value)} placeholder={newName.trim() ? `Overlay ${newName.trim()}` : "Имя источника"} className="add-overlay-input" />
           </div>
           <button onClick={add} className="add-overlay-btn"><Icon name="plus"  /> Создать</button>
         </div>

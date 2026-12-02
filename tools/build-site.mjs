@@ -54,7 +54,8 @@ const FILES = {
 const fileUrl = (kind) => `https://github.com/${REPO}/releases/download/v${VERSION}/${FILES[kind]}`;
 const RELEASE_URL = `https://github.com/${REPO}/releases/tag/v${VERSION}`;
 const SIZES = JSON.parse(readFileSync(join(SRC, "release.json"), "utf8")).sizes;
-const mb = (bytes) => (bytes ? `${(bytes / 1048576).toFixed(1)} МБ` : "");
+const megabytes = new Intl.NumberFormat("ru-RU", { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const sizeLabel = (bytes) => bytes > 0 ? `<small>${megabytes.format(bytes / 1048576)}&nbsp;МБ</small>` : "";
 
 /** Пункты CHANGELOG (markdown с **жирным** и `кодом`) → HTML-список. */
 function notesHtml(md) {
@@ -106,9 +107,9 @@ for (const p of pages) {
   const prev = i > 0 ? lessons[i - 1] : null;
   const next = i >= 0 && i < lessons.length - 1 ? lessons[i + 1] : null;
 
-  // Список уроков: в шапке главной и в боковой колонке уроков.
+  // Оглавление на страницах уроков.
   const lessonList = lessons
-    .map((l) => `<li${l === p ? ' class="active"' : ""}><a href="${href(root, l)}"><span class="n">${l.lesson}</span> ${esc(l.nav)}</a></li>`)
+    .map((l) => `<li><a href="${href(root, l)}"${l === p ? ' aria-current="page"' : ""}><span class="n">${l.lesson}</span> ${esc(l.nav)}</a></li>`)
     .join("\n");
   const prevnext = p.lesson
     ? `<nav class="prevnext" aria-label="Соседние уроки">
@@ -137,10 +138,10 @@ for (const p of pages) {
     dlAppimage: fileUrl("appimage"),
     fileDeb: FILES.deb,
     fileAppimage: FILES.appimage,
-    sizeSetup: mb(SIZES.setup),
-    sizePortable: mb(SIZES.portable),
-    sizeDeb: mb(SIZES.deb),
-    sizeAppimage: mb(SIZES.appimage),
+    sizeSetup: sizeLabel(SIZES.setup),
+    sizePortable: sizeLabel(SIZES.portable),
+    sizeDeb: sizeLabel(SIZES.deb),
+    sizeAppimage: sizeLabel(SIZES.appimage),
     lessonsGrid,
     bodyClass: p.lesson ? "lesson" : "home",
     // Главная во всю ширину: у секций своя .wrap внутри, иначе фон-градиент
@@ -150,7 +151,7 @@ for (const p of pages) {
     description: esc(p.description),
     lessonList,
     lessonAside: p.lesson
-      ? `<aside class="lessons-aside"><div class="aside-title">Уроки</div><ol class="lesson-list">\n${lessonList}\n</ol></aside>`
+      ? `<aside class="lessons-aside"><details class="lesson-menu"><summary>${icon("chevron-right")} Список уроков</summary><ol class="lesson-list">\n${lessonList}\n</ol></details></aside>`
       : "",
     lessonHeader: p.lesson ? `<p class="lesson-kicker">Урок ${p.lesson} из ${lessons.length}</p>` : "",
     prevnext,

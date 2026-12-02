@@ -11,6 +11,8 @@ export type Accounts = { broadcaster: AccountInfo | null, bot: AccountInfo | nul
  */
 sameAccount: boolean, };
 
+export type AnnouncementColor = "primary" | "blue" | "green" | "orange" | "purple";
+
 /**
  * Поведение самого приложения (окно, трей).
  */
@@ -46,12 +48,20 @@ export type BanwordSettings = { words: Array<BanWord>,
  */
 skipPrivileged: boolean, };
 
+export type ChatDelivery = "message" | "reply" | "announcement";
+
+export type ChatOutput = { styleId: string, width: number, height: number, };
+
+export type ChatOverlayConfig = { styles: Array<ChatStyle>, outputs: { [key in string]?: ChatOutput }, };
+
 /**
  * Chat-reader preferences; message content and read marks remain session-local.
  */
 export type ChatReaderSettings = { mode: string, autoScroll: boolean, tracking: boolean, badges: boolean, timestamps: boolean, fontSize: number, highlightOwn: boolean, showEvents: boolean, ignoreOwnBot: boolean, ignoredLogins: Array<string>, };
 
-export type ChatResponse = { enabled: boolean, components: Array<Component>, };
+export type ChatResponse = { enabled: boolean, components: Array<Component>, delivery: ChatDelivery, announcementColor: AnnouncementColor, };
+
+export type ChatStyle = { id: string, name: string, description: string, code: StyleCode, settings: { [key in string]?: StyleValue }, controls: Array<StyleControl>, };
 
 export type Command = { id: string, enabled: boolean, 
 /**
@@ -74,11 +84,7 @@ cooldownSec: number,
 /**
  * Кулдаун на одного зрителя, с (0 — нет).
  */
-cooldownUserSec: number, 
-/**
- * Отвечать реплаем на сообщение зрителя, а не обычным сообщением.
- */
-reply: boolean, response: Response, };
+cooldownUserSec: number, response: Response, createdAt: string, };
 
 /**
  * Элемент чат-сообщения. Сообщение = конкатенация без разделителей.
@@ -89,7 +95,7 @@ export type Config = { version: number, twitch: TwitchSettings, network: Network
 /**
  * Наборы медиа: реакция может показывать случайный файл из набора.
  */
-mediaSets: Array<MediaSet>, obs: ObsSettings, notes: Array<Note>, chatReader: ChatReaderSettings, updates: UpdateSettings, app: AppSettings, };
+mediaSets: Array<MediaSet>, obs: ObsSettings, notes: Array<Note>, chatOverlay: ChatOverlayConfig, chatReader: ChatReaderSettings, updates: UpdateSettings, app: AppSettings, };
 
 export type EventReaction = { enabled: boolean, 
 /**
@@ -273,6 +279,12 @@ autoList: Array<string>, raidMode: RaidShoutoutMode,
  * Пауза между shoutout, с (Twitch: минимум 2 минуты).
  */
 cooldownSec: number, };
+
+export type StyleCode = { frame: string, html: string, css: string, js: string, };
+
+export type StyleControl = { key: string, label: string, choices: { [key in string]?: string }, min: number | null, max: number | null, };
+
+export type StyleValue = boolean | number | string;
 
 export type TwitchSettings = { 
 /**

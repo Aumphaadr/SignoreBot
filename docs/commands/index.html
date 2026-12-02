@@ -21,17 +21,17 @@
 </div></header>
 
 <div class="page wrap" id="page">
-<aside class="lessons-aside"><div class="aside-title">Уроки</div><ol class="lesson-list">
+<aside class="lessons-aside"><details class="lesson-menu"><summary><svg class="ico" viewBox="0 0 24 24" fill="currentColor" aria-hidden="true"><path fill="currentColor" d="M8.292893 5.292893C8.683418 4.902369 9.316582 4.902369 9.707107 5.292893L15.707107 11.292893C16.097631 11.683418 16.097631 12.316582 15.707107 12.707107L9.707107 18.707107C9.316582 19.097631 8.683418 19.097631 8.292893 18.707107C7.902369 18.316582 7.902369 17.683418 8.292893 17.292893L13.585786 12L8.292893 6.707107C7.902369 6.316582 7.902369 5.683418 8.292893 5.292893Z"/></svg> Список уроков</summary><ol class="lesson-list">
 <li><a href="../start/"><span class="n">1</span> Установка и первый запуск</a></li>
 <li><a href="../auth/"><span class="n">2</span> Авторизация</a></li>
-<li class="active"><a href="../commands/"><span class="n">3</span> Первая команда</a></li>
+<li><a href="../commands/" aria-current="page"><span class="n">3</span> Первая команда</a></li>
 <li><a href="../overlays/"><span class="n">4</span> Оверлеи и OBS</a></li>
 <li><a href="../rewards-events/"><span class="n">5</span> Баллы канала и события</a></li>
 <li><a href="../periodic/"><span class="n">6</span> Периодические события</a></li>
 <li><a href="../shoutouts/"><span class="n">7</span> Автошатауты</a></li>
 <li><a href="../variables/"><span class="n">8</span> Переменные</a></li>
 <li><a href="../tips/"><span class="n">9</span> Полезные мелочи</a></li>
-</ol></aside>
+</ol></details></aside>
 <main id="main">
 <p class="lesson-kicker">Урок 3 из 9</p>
 <h1>Первая команда и слово «реакция»</h1>
@@ -52,6 +52,10 @@
 <h2>Проверяем в чате</h2>
 <p>Напишите <code>!тест</code> в чате своего канала — с любого аккаунта, хоть с основного. Бот ответит от имени аккаунта-бота. Стрим для этого запускать не нужно: чат канала работает и офлайн.</p>
 <figure class="shot narrow"><img src="../img/commands-chat.png" alt="Чат Twitch: сообщение !тест от стримера и ответ бота с обращением к автору" loading="lazy"><figcaption>Так это выглядит в чате: команда и ответ бота с именем автора.</figcaption></figure>
+
+<h2>Ответ в ветку или объявление</h2>
+<p>На вкладке <span class="ui">Текст в чат</span> у каждой реакции есть <span class="ui">Способ отправки</span>. Если выбрать <span class="ui">Реплай, если возможно</span>, ответ на <code>!тест</code> появится в ветке этой команды. Так же можно ответить на текст награды или связанное с событием сообщение зрителя. Если подходящей реплики нет, бот отправит тот же текст в общий чат. Это можно увидеть и при нажатии <span class="ui">Тест</span> в редакторе.</p>
+<p>Чтобы опубликовать выделенное сообщение, выберите <span class="ui">Объявление</span> и цвет. Это доступно и для таймеров. Если аккаунт был подключён раньше, заново авторизуйте отправителя в разделе <span class="ui">Авторизация</span> и подтвердите право отправлять объявления. Отдельному боту также нужна роль модератора на канале.</p>
 
 <h2>Что ещё есть у команды</h2>
 <p>Прямо сейчас это не нужно, но пригодится потом:</p>

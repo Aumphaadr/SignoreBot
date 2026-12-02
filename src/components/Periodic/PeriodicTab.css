@@ -4,12 +4,6 @@
   margin-bottom: 16px;
 }
 
-.periodic-header-actions {
-  display: flex;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
 .restart-timers-btn {
   background: var(--info);
   color: white;
@@ -298,7 +292,6 @@
   .periodic-name-row { flex-direction: column; align-items: stretch; }
   .interval-presets { flex-direction: column; }
   .preset-btn { width: 100%; text-align: center; }
-  .periodic-header-actions { flex-direction: column; }
   .restart-timers-btn,
   .create-periodic-btn { width: 100%; justify-content: center; }
   .color-presets { justify-content: center; }

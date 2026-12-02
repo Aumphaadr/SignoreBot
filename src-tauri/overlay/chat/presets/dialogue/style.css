@@ -1,0 +1,18 @@
+#chat { font: 470 var(--font-size)/1.24 Jost, sans-serif; color: #20232f; }
+#chat[data-clear-canvas="false"] { background: #282632; }
+#log { align-items: flex-start; padding: 10px; }
+.bubble {
+  max-width: 97%; padding: .36em .65em .42em; margin-top: .35em;
+  background: #faf6ef; border-inline-start: .22em solid var(--nick-dark);
+  border-radius: .1em .65em .65em .1em;
+}
+.speaker { display: flex; align-items: center; gap: .25em; font-size: .83em; color: var(--nick-dark); }
+.event { display: block; font-size: .74em; color: #69477f; }
+.bubble:not([data-kind="message"]) { background: #ebe2ff; }
+.quote { display: block; margin: .15em 0; padding-inline-start: .45em; border-left: 2px solid #c0adbe; color: #5e5262; }
+.bubble[data-continued="true"] { margin-top: .08em; }
+.bubble[data-continued="true"] .speaker { display: none; }
+.bubble .mention { color: #524180; }
+.bubble .mention.to-host { color: #6b4000; background: #ffe39d; }
+#chat[data-motion="true"] .arriving { animation: appear .18s ease-out both; }
+@keyframes appear { from { opacity: 0; } }
