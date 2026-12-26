@@ -40,6 +40,7 @@ pub struct Config {
     pub obs: ObsSettings,
     pub notes: Vec<Note>,
     pub chat_overlay: super::ChatOverlayConfig,
+    pub roulettes: Vec<super::Roulette>,
     pub chat_reader: ChatReaderSettings,
     pub updates: UpdateSettings,
     pub app: AppSettings,
@@ -64,6 +65,7 @@ impl Default for Config {
             obs: ObsSettings::default(),
             notes: vec![],
             chat_overlay: Default::default(),
+            roulettes: vec![],
             chat_reader: ChatReaderSettings::default(),
             updates: UpdateSettings::default(),
             app: AppSettings::default(),
@@ -488,12 +490,17 @@ pub struct Reward {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub copied_image: Option<String>,
+    // Общая для двух редакторов привязка. Пустая строка — обычная реакция.
+    pub roulette_id: String,
+    pub roulette_confirm: bool,
 }
 
 impl Default for Reward {
     fn default() -> Self {
         Self {
             id: new_id("reward"),
+            roulette_id: String::new(),
+            roulette_confirm: false,
             enabled: true,
             reward_id: String::new(),
             reward_title: String::new(),
@@ -903,6 +910,7 @@ impl Config {
             o.path = p;
         }
         self.chat_overlay.normalize(&self.overlays);
+        self.normalize_roulettes();
         if self.obs.url.trim().is_empty() {
             self.obs.url = "ws://127.0.0.1:4455".into();
         }

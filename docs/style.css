@@ -80,12 +80,59 @@ figure.shot.narrow { max-width: 560px; }
 .prevnext a:hover { border-color: var(--accent); color: var(--text); }
 
 /* герой */
-.hero { padding: 72px 0 48px; background: radial-gradient(1200px 500px at 20% -10%, rgba(125,119,212,.16), transparent 60%); }
+.hero { padding: 60px 0; background: radial-gradient(1200px 500px at 20% -10%, rgba(125,119,212,.16), transparent 60%); }
 .hero .cols { display: grid; grid-template-columns: 1.1fr 1fr; gap: 40px; align-items: center; }
-.hero h1 { font-size: 46px; font-weight: 600; letter-spacing: -.02em; }
+.hero h1 { font-size: min(3.85vw, 46px); font-weight: 600; letter-spacing: -.02em; text-wrap: balance; }
 .hero h1 span { color: var(--accent-text); }
 .hero .lead { font-size: 19px; color: var(--text2); }
-.hero img { width: 100%; border-radius: var(--radius); border: 1px solid var(--border); box-shadow: 0 20px 60px rgba(0,0,0,.5); }
+.hero .muted { margin: 14px 0 0; font-size: 15px; color: var(--text2); }
+
+/* Выбор примера работает без скриптов, в том числе при переходе из урока. */
+.hero-demo {
+  position: relative; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr));
+  min-width: 0; border-radius: 16px; background: var(--bg2); border: 1px solid var(--border);
+  box-shadow: 0 16px 48px #0005;
+}
+.hero-demo input { position: absolute; bottom: 24px; width: 1px; height: 1px; opacity: 0; }
+.hero-demo label {
+  display: flex; align-items: center; justify-content: center; gap: .45em;
+  min-height: 44px; margin: 6px 3px; border-radius: var(--radius-sm);
+  font-weight: 500; color: var(--text2); cursor: pointer;
+}
+.hero-demo label:first-of-type { margin-left: 6px; }
+.hero-demo label:last-of-type { margin-right: 6px; }
+.hero-demo label:hover { background: var(--card); color: var(--text); }
+.hero-demo input:checked + label { background: var(--accent-light); color: var(--accent-text); }
+.hero-demo input:focus-visible + label { outline: 2px solid var(--accent-text); }
+.demo-stage {
+  grid-area: 1 / 1 / 2 / -1; display: grid; grid-template-columns: minmax(0, 1fr); container-type: inline-size;
+  border-radius: 15px 15px 0 0; overflow: hidden; color: white; line-height: 1.3;
+}
+.demo-stage img { display: block; width: 100%; height: auto; }
+.demo-stage > * { grid-area: 1 / 1; }
+.demo-stage > div { display: none; font-size: clamp(14px, 3.6cqw, 21px); }
+#demo-command:checked ~ .demo-stage .demo-chat,
+#demo-follow:checked ~ .demo-stage .demo-follow,
+#demo-roulette:checked ~ .demo-stage .demo-roulette { display: grid; }
+.demo-chat {
+  align-content: end; justify-items: start; padding: 3.5%; gap: .28em;
+  background: linear-gradient(transparent 62%, #110b21b3);
+}
+.demo-chat div {
+  display: flex; align-items: center; gap: .4em; padding: .24em .65em .24em .45em;
+  border-radius: .45em; background: #100e1fd9;
+}
+.demo-chat .ico, .demo-chat b, .demo-roulette b { color: #ffaddb; }
+.demo-chat div + div :is(.ico, b) { color: #99f2d5; }
+.demo-follow {
+  text-align: center; align-content: end; padding: 4%; gap: .16em;
+  background: linear-gradient(transparent 55%, #1d0d35);
+}
+.demo-follow span { color: #ffaddb; font-weight: 600; }
+.demo-follow b { font-size: 1.45em; }
+.demo-roulette { background: #100a22c9; align-content: space-evenly; text-align: center; grid-template-columns: minmax(0, 1fr); }
+/* Оставляем в кадре три целые ячейки ленты и плашку с результатом. */
+.demo-roulette img { width: 122%; justify-self: center; }
 .btns { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 18px; }
 .btn { display: inline-flex; align-items: center; gap: 8px; padding: 12px 20px; border-radius: 10px; font-weight: 600; text-decoration: none; border: 1px solid var(--border); background: var(--bg3); color: var(--text); transition: .15s; }
 .btn:hover { background: #2a2a2a; color: var(--text); }
@@ -187,8 +234,10 @@ footer .wrap { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space
   .lesson-list { grid-template-columns: 1fr 1fr; }
 }
 @media (max-width: 860px) {
-  .hero .cols { grid-template-columns: 1fr; }
-  .hero h1 { font-size: 34px; }
+  .hero { padding: 32px 0; }
+  .hero .cols { grid-template-columns: minmax(0, 1fr); gap: 24px; max-width: 620px; margin-inline: auto; }
+  .hero h1 { font-size: clamp(27px, 7.65vw, 34px); }
+  .hero .lead { font-size: 17px; line-height: 1.45; }
   body.lesson h1 { font-size: 32px; }
   .grid.c3, .grid.c2, .dl, .why, .lessons-grid, .two { grid-template-columns: minmax(0, 1fr); }
   .prevnext { grid-template-columns: 1fr; }
@@ -203,6 +252,10 @@ footer .wrap { display: flex; gap: 16px; flex-wrap: wrap; justify-content: space
   .top .wrap { flex-direction: column; align-items: flex-start; justify-content: center; gap: 2px; padding-block: 4px; }
   .top nav { width: 100%; margin: 0; justify-content: space-between; gap: 0; }
   .top nav a { padding: 7px 8px; }
+  .hero { padding-block: 24px 32px; }
+  .hero .pill { margin-bottom: 12px; }
+  .hero-demo label { font-size: 14px; gap: .3em; }
+  .hero .btn { padding: 10px 12px; font-size: 16px; gap: 6px; }
 }
 @media (prefers-reduced-motion: reduce) {
   html { scroll-behavior: auto; }

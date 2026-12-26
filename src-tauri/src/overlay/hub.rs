@@ -14,6 +14,13 @@ use tokio::sync::{broadcast, mpsc};
 const PENDING_TTL: Duration = Duration::from_secs(30);
 const PENDING_MAX: usize = 20;
 
+#[derive(Clone, Debug)]
+pub(crate) enum SpinEvent {
+    Connected,
+    Disconnected,
+    Ack { id: String, phase: String },
+}
+
 #[derive(Debug, Clone, Serialize, ts_rs::TS, PartialEq)]
 #[serde(rename_all = "camelCase")]
 #[ts(export, export_to = "api.ts")]
@@ -44,6 +51,7 @@ pub struct OverlayHub {
     inner: Arc<Mutex<Inner>>,
     next_id: Arc<AtomicU64>,
     changed: broadcast::Sender<()>,
+    pub(crate) spins: broadcast::Sender<(u64, SpinEvent)>,
     pub config_changed: tokio::sync::watch::Sender<()>,
 }
 
@@ -56,7 +64,7 @@ impl Default for OverlayHub {
 impl OverlayHub {
     pub fn new() -> Self {
         let (changed, _) = broadcast::channel(32);
-        Self { inner: Arc::new(Mutex::new(Inner::default())), next_id: Arc::new(AtomicU64::new(1)), changed, config_changed: tokio::sync::watch::channel(()).0 }
+        Self { inner: Arc::new(Mutex::new(Inner::default())), next_id: Arc::new(AtomicU64::new(1)), changed, config_changed: tokio::sync::watch::channel(()).0, spins: broadcast::channel(128).0 }
     }
 
     /// Уведомления «состав подключений изменился».
@@ -86,12 +94,14 @@ impl OverlayHub {
         tracing::info!(target: "signorebot::overlay", "Оверлей «{path}» подключился{}",
             if flushed > 0 { format!(", доставлено отложенных: {flushed}") } else { String::new() });
         let _ = self.changed.send(());
+        let _ = self.spins.send((id, SpinEvent::Connected));
         (id, rx)
     }
 
     pub fn disconnect(&self, id: u64) {
         let removed = self.inner.lock().clients.remove(&id);
         if let Some(c) = removed {
+            let _ = self.spins.send((id, SpinEvent::Disconnected));
             tracing::info!(target: "signorebot::overlay", "Оверлей «{}» отключился", c.info.path);
             let _ = self.changed.send(());
         }
@@ -105,6 +115,20 @@ impl OverlayHub {
 
     pub fn is_connected(&self, path: &str) -> bool {
         self.inner.lock().clients.values().any(|c| c.info.path == path)
+    }
+
+    pub(crate) fn clients_at(&self, path: &str) -> Vec<u64> {
+        self.inner.lock().clients.iter().filter(|(_, c)| c.info.path == path).map(|(&id, _)| id).collect()
+    }
+
+    pub(crate) fn send_spin(&self, client: u64, message: &str) -> bool {
+        self.inner.lock().clients.get(&client).is_some_and(|c| c.tx.try_send(message.to_owned()).is_ok())
+    }
+
+    pub fn spin_ack(&self, client: u64, id: &str, phase: &str) {
+        if matches!(phase,"ready"|"shown"|"finished"|"error") && id.len() <= 80 {
+            let _ = self.spins.send((client, SpinEvent::Ack { id: id.into(), phase: phase.into() }));
+        }
     }
 
     /// Отправить всем оверлеям с данным path. Если никого нет — в очередь.

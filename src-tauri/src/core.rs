@@ -213,6 +213,7 @@ impl Core {
                     c.emit_changed("config");
                 }
                 c.emit_changed(match ch {
+                    Changed::Roulette => "roulette",
                     Changed::Shoutout => "shoutout",
                     Changed::EventSub => "eventsub",
                     Changed::Viewers => "viewers",

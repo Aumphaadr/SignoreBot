@@ -66,9 +66,13 @@
     <div id="debug-info" class="debug-info"></div>
     <div id="chat-layer" style="position:absolute;top:0;left:0;pointer-events:none;overflow:hidden" hidden></div>
     <div id="media-container" class="hidden"></div>
+    <div id="roulette-layer" style="position:fixed;inset:0;pointer-events:none;z-index:5000"></div>
 
     <script>
         /*__CHAT_HOST__*/
+        /*__FONT_LOADER__*/
+        globalThis.SignoreFonts?.configure(/*__OVERLAY_FONTS__*/);
+        /*__ROULETTE__*/
         const chatContainer = document.getElementById('chat-layer');
         const chatLayer = globalThis.SignoreChatOutput && new globalThis.SignoreChatOutput(chatContainer, '/chat-frame');
         const DEBUG = localStorage.getItem('overlay_debug') === 'true' || new URLSearchParams(window.location.search).get('debug') === '1';
@@ -83,12 +87,14 @@
         let overlayId = 'default';
         const mediaUrl = (file) => `/media/${encodeURIComponent(file)}?key=${encodeURIComponent(overlayKey)}`;
 
+        const rouletteLayer = globalThis.SignoreRoulette?.output(document.getElementById('roulette-layer'), mediaUrl);
         let ws = null;
         let reconnectTimer = null;
         let mediaQueue = [];
         let isPlaying = false;
         let audioContext = null;
         let currentMedia = null;
+        let queuedFonts = null;
         let knownServerStartTime = null;
         let serverDown = false;
         let immediateZIndex = 2000;
@@ -190,6 +196,15 @@
         }
         function formatTime(s) {
             return `${Math.floor(s / 60)}:${Math.floor(s % 60).toString().padStart(2, '0')}`;
+        }
+
+        // Ждём гарнитуру до первого кадра, чтобы короткая надпись не исчезла
+        // раньше загрузки файла. Таймер показа стартует после подготовки.
+        async function prepareText(item, loader) {
+            const font = item.text.font || {};
+            const { families, failed } = await loader.resolve([font.fontFamily || '"Inter", sans-serif']);
+            if (failed) log('Не удалось загрузить шрифт надписи, используется Jost');
+            item.text = { ...item.text, font: { ...font, fontFamily: families[0] } };
         }
 
         function createAnimatedText(textContent, animationType, fontSettings, amplitude) {
@@ -369,6 +384,7 @@
                     if (onFinished) onFinished();
                 };
             } catch (err) {
+                if (generation !== queuedPlaybackGeneration) return;
                 error('❌ Ошибка аудио:', err);
                 currentMedia = null;
                 if (onFinished) onFinished();
@@ -414,8 +430,13 @@
                 if (generation !== queuedPlaybackGeneration) return;
                 container.classList.add('hidden');
                 container.innerHTML = '';
+                queuedFonts?.release();
+                queuedFonts = null;
                 currentMedia = null;
-                setTimeout(() => playNext(), MEDIA_PAUSE_DELAY);
+                // За время паузы очередь могли очистить и начать новый показ.
+                setTimeout(() => {
+                    if (generation === queuedPlaybackGeneration) playNext();
+                }, MEDIA_PAUSE_DELAY);
             });
         }
 
@@ -445,6 +466,11 @@
             const exitDuration = item.animation?.exitDuration || 0.5;
 
             try {
+                if (item.text?.enabled && item.text.content) {
+                    queuedFonts = new SignoreFonts(mediaUrl);
+                    await prepareText(item, queuedFonts);
+                    if (generation !== queuedPlaybackGeneration) return;
+                }
                 // Только текст (без файла)
                 if (item.type === 'text') {
                     container.innerHTML = '';
@@ -592,7 +618,7 @@
             }
         }
 
-        function playImmediate(mediaData) {
+        async function playImmediate(mediaData) {
             const generation = immediatePlaybackGeneration;
             const abortController = new AbortController();
             immediateAbortControllers.add(abortController);
@@ -607,23 +633,30 @@
             layer.style.zIndex = String(immediateZIndex++);
             document.body.appendChild(layer);
             let completed = false;
+            let fonts;
 
             function cleanup() {
                 if (completed) return;
                 completed = true;
-                immediateAbortControllers.delete(abortController);
                 if (generation !== immediatePlaybackGeneration) {
                     layer.remove();
                     return;
                 }
                 applyExitAnimation(layer, exitAnim, exitDuration, () => {
                     layer.remove();
+                    fonts?.release();
+                    immediateAbortControllers.delete(abortController);
                     onImmediateComplete(generation);
                 });
             }
 
             try {
-                // Только аудио (без картинки)
+                if (mediaData.text?.enabled && mediaData.text.content) {
+                    fonts = new SignoreFonts(mediaUrl);
+                    abortController.signal.addEventListener('abort', () => fonts.release(), { once: true });
+                    await prepareText(mediaData, fonts);
+                    if (generation !== immediatePlaybackGeneration) return;
+                }
                 if (mediaData.type === 'text') {
                     layer.appendChild(createTextOnly(mediaData));
                     setTimeout(cleanup, (mediaData.duration || IMAGE_DURATION) * 1000);
@@ -797,6 +830,8 @@
 
         function clearQueue() {
             queuedPlaybackGeneration++;
+            queuedFonts?.release();
+            queuedFonts = null;
             mediaQueue = [];
             container.querySelectorAll('video').forEach(video => {
                 video.pause();
@@ -870,7 +905,11 @@
                         const data = JSON.parse(event.data);
                         log('📩', data.command, data.videoFile || '');
 
-                        if (data.command === 'chatStyle' && chatLayer) {
+                        if (data.command?.startsWith('roulette') && rouletteLayer) {
+                            rouletteLayer.receive(data, phase => {
+                                if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({spin:data.id, phase}));
+                            });
+                        } else if (data.command === 'chatStyle' && chatLayer) {
                             chatLayer.configure(data.layer, data.snapshot);
                         } else if (data.command === 'chatTest' && chatLayer) {
                             chatLayer.test(data);
@@ -883,6 +922,7 @@
                         } else if (data.command === 'clearQueue') {
                             clearQueue();
                         } else if (data.command === 'clearAll') {
+                            rouletteLayer?.stop();
                             clearAll();
                         } else if (data.command === 'ping') {
                             if (socket.readyState === WebSocket.OPEN) socket.send(JSON.stringify({ command: 'pong' }));
@@ -899,6 +939,7 @@
                     if (ws !== socket) return;
                     ws = null;
                     chatLayer?.configure(null);
+                    rouletteLayer?.stop();
                     log('🔌 WS отключен');
                     scheduleWebSocketReconnect();
                 };

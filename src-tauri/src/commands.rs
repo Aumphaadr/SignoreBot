@@ -71,6 +71,28 @@ pub async fn chat_overlay_test(s: State<'_, CoreState>, overlay_id: String, test
 pub fn chat_overlay_catalog() -> Vec<crate::config::ChatStyle> { crate::config::chat_presets().to_vec() }
 
 #[tauri::command]
+pub fn roulette_status(s: State<'_, CoreState>) -> crate::engine::roulette::RouletteStatus {
+    core(&s).engine.roulette.status()
+}
+
+#[tauri::command]
+pub async fn roulette_launch(s: State<'_, CoreState>, roulette: crate::config::Roulette, test: bool) -> Res<()> {
+    // Снимок из панели включает последние правки, даже пока автосохранение в пути.
+    core(&s).engine.roulette.launch(roulette, test)
+}
+
+#[tauri::command]
+pub async fn roulette_cancel(s: State<'_, CoreState>, id: String) -> Res<()> {
+    core(&s).engine.roulette.cancel(&id);
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn roulette_replay(s: State<'_, CoreState>, id: String) -> Res<()> {
+    core(&s).engine.roulette.replay(&id)
+}
+
+#[tauri::command]
 pub fn config_get(s: State<'_, CoreState>) -> Config {
     core(&s).config.read().clone()
 }
@@ -201,11 +223,19 @@ pub async fn auth_refresh(s: State<'_, CoreState>, kind: String) -> Res<()> {
 
 // ---------------------------------------------------------------- медиа
 
+fn list_media(c: &Core) -> Res<Vec<MediaFile>> {
+    let cfg = c.config.read().clone();
+    let mut files = media::list(&c.paths, &cfg).map_err(|e| e.to_string())?;
+    let used = c.engine.roulette.referenced_media();
+    for file in &mut files {
+        file.used |= used.contains(&file.name);
+    }
+    Ok(files)
+}
+
 #[tauri::command]
 pub fn media_list(s: State<'_, CoreState>) -> Res<Vec<MediaFile>> {
-    let c = core(&s);
-    let cfg = c.config.read().clone();
-    media::list(&c.paths, &cfg).map_err(|e| e.to_string())
+    list_media(&core(&s))
 }
 
 #[derive(Serialize, ts_rs::TS)]
@@ -236,6 +266,7 @@ pub fn media_import(s: State<'_, CoreState>, paths: Vec<String>) -> MediaImportR
 #[tauri::command]
 pub fn media_delete(s: State<'_, CoreState>, name: String) -> Res<()> {
     let c = core(&s);
+    if c.engine.roulette.uses(&name) { return Err("Файл нужен рулетке в очереди.".into()); }
     media::delete(&c.paths, &name).map_err(|e| e.to_string())?;
     let mut removed = 0;
     c.update_config(|cfg| removed = media::remove_from_sets(cfg, &name))?;
@@ -253,6 +284,9 @@ pub fn media_delete(s: State<'_, CoreState>, name: String) -> Res<()> {
 #[tauri::command]
 pub fn media_update(s: State<'_, CoreState>, name: String, new_name: String, sets: Vec<String>) -> Res<String> {
     let c = core(&s);
+    if !new_name.trim().is_empty() && new_name.trim() != name && c.engine.roulette.uses(&name) {
+        return Err("Дождитесь окончания показа рулетки перед переименованием.".into());
+    }
     let mut out: Result<String, String> = Ok(name.clone());
     let mut set_changes = 0usize;
     c.update_config(|cfg| {
@@ -268,7 +302,7 @@ pub fn media_update(s: State<'_, CoreState>, name: String, new_name: String, set
             name.clone()
         };
         for ms in cfg.media_sets.iter_mut() {
-            let want = sets.contains(&ms.id);
+            let want = media::kind_of(&final_name) != "font" && sets.contains(&ms.id);
             let has = ms.files.contains(&final_name);
             if want && !has {
                 ms.files.push(final_name.clone());
@@ -282,7 +316,8 @@ pub fn media_update(s: State<'_, CoreState>, name: String, new_name: String, set
     })?;
     let final_name = out?;
     if final_name != name {
-        tracing::info!(target: "signorebot::media", "Файл «{name}» переименован в «{final_name}»; ссылки в реакциях и наборах обновлены");
+        c.engine.roulette.rename_history_media(&name, &final_name);
+        tracing::info!(target: "signorebot::media", "Файл «{name}» переименован в «{final_name}», ссылки обновлены");
     }
     if set_changes > 0 {
         tracing::info!(target: "signorebot::media", "Файл «{final_name}»: наборы обновлены ({set_changes})");
@@ -294,10 +329,9 @@ pub fn media_update(s: State<'_, CoreState>, name: String, new_name: String, set
 #[tauri::command]
 pub fn media_delete_unused(s: State<'_, CoreState>) -> Res<usize> {
     let c = core(&s);
-    let cfg = c.config.read().clone();
-    let list = media::list(&c.paths, &cfg).map_err(|e| e.to_string())?;
+    let list = list_media(&c)?;
     let mut n = 0;
-    for f in list.into_iter().filter(|f| !f.used) {
+    for f in list.into_iter().filter(|f| !f.used && !c.engine.roulette.uses(&f.name)) {
         if media::delete(&c.paths, &f.name).is_ok() {
             n += 1;
         }
@@ -653,8 +687,9 @@ pub fn viewers_get(s: State<'_, CoreState>) -> ViewersInfo {
 
 /// Очистить очередь (и immediate) на оверлее; `path` пуст — на всех.
 #[tauri::command]
-pub fn overlay_clear(s: State<'_, CoreState>, path: Option<String>, all: bool) -> Res<()> {
+pub async fn overlay_clear(s: State<'_, CoreState>, path: Option<String>, all: bool) -> Res<()> {
     let c = core(&s);
+    c.engine.roulette.clear(path.as_deref().filter(|p| !p.is_empty()), all);
     let msg = serde_json::json!({ "command": if all { "clearAll" } else { "clearQueue" } }).to_string();
     match path.filter(|p| !p.is_empty()) {
         Some(p) => {

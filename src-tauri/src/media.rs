@@ -19,7 +19,7 @@ pub struct MediaFile {
     /// Unix-время изменения, мс.
     #[ts(type = "number")]
     pub modified: i64,
-    /// image | video | audio | unknown
+    /// image | video | audio | font | unknown
     pub kind: String,
     /// Используется ли в конфиге.
     pub used: bool,
@@ -60,6 +60,7 @@ pub fn kind_of(name: &str) -> &'static str {
         "jpg" | "jpeg" | "png" | "gif" | "webp" | "bmp" | "apng" => "image",
         "mp4" | "webm" | "mov" | "m4v" | "mkv" | "avi" | "flv" | "ogv" => "video",
         "mp3" | "wav" | "ogg" | "oga" | "m4a" | "flac" | "aac" | "opus" => "audio",
+        "ttf" | "otf" | "woff" | "woff2" => "font",
         _ => "unknown",
     }
 }
@@ -137,12 +138,19 @@ pub fn replace_references(cfg: &mut Config, old: &str, new: &str) -> usize {
             r.media.secondary_file = new.to_string();
             n += 1;
         }
+        if let Some(family) = &mut r.media.text.font.font_family {
+            if family.strip_prefix("media:") == Some(old) {
+                *family = format!("media:{new}");
+                n += 1;
+            }
+        }
     };
     cfg.commands.iter_mut().for_each(|c| fix(&mut c.response));
     cfg.rewards.iter_mut().for_each(|r| fix(&mut r.response));
     cfg.events.values_mut().for_each(|e| fix(&mut e.response));
     cfg.periodic_events.iter_mut().for_each(|p| fix(&mut p.response));
     cfg.overlays.iter_mut().filter_map(|o| o.fallback.as_mut()).for_each(|r| fix(r));
+    for r in &mut cfg.roulettes { n += r.rename_media(old, new); }
     for ms in cfg.media_sets.iter_mut() {
         for f in ms.files.iter_mut() {
             if f == old {
@@ -164,6 +172,9 @@ pub fn referenced_files(cfg: &Config) -> HashSet<String> {
         if !r.media.secondary_file.is_empty() {
             set.insert(r.media.secondary_file.clone());
         }
+        if let Some(file) = r.media.text.font.font_family.as_deref().and_then(|v| v.strip_prefix("media:")) {
+            set.insert(file.to_owned());
+        }
     };
     cfg.commands.iter().for_each(|c| add(&c.response));
     cfg.rewards.iter().for_each(|r| add(&r.response));
@@ -171,6 +182,7 @@ pub fn referenced_files(cfg: &Config) -> HashSet<String> {
     cfg.periodic_events.iter().for_each(|p| add(&p.response));
     // резервная реакция оверлея — тоже ссылка (раньше её файл считался сиротой)
     cfg.overlays.iter().filter_map(|o| o.fallback.as_ref()).for_each(|r| add(r));
+    set.extend(cfg.roulettes.iter().flat_map(|r| r.media()).map(str::to_owned));
     // файл в наборе — используемый, даже если набор пока никем не вызывается
     for ms in &cfg.media_sets {
         for f in &ms.files {
@@ -241,6 +253,32 @@ fn unique_name(dir: &Path, wanted: &str) -> String {
     format!("{stem}-{}{ext}", chrono::Utc::now().timestamp_millis())
 }
 
+fn detected_extension(source: &Path, size: u64) -> Result<&'static str, MediaError> {
+    if size > MAX_FILE_SIZE {
+        return Err(MediaError::TooBig);
+    }
+    let head = read_head(source, 8192)?;
+    // infer распознаёт WOFF только с таблицами TrueType. У OpenType/CFF
+    // (включая Source Code Pro из поставки) после сигнатуры стоит OTTO.
+    let real_ext = match head.get(..8) {
+        Some(b"wOFFOTTO") => "woff",
+        Some(b"wOF2OTTO") => "woff2",
+        _ => {
+            let t = infer::get(&head).ok_or_else(|| MediaError::Unsupported("не удалось распознать формат".into()))?;
+            let top = t.mime_type().split('/').next().unwrap_or("");
+            if !matches!(top, "image" | "video" | "audio") && t.matcher_type() != infer::MatcherType::Font {
+                return Err(MediaError::Unsupported(t.mime_type().to_string()));
+            }
+            t.extension()
+        }
+    };
+    // В отличие от видео шрифт загружается в память целиком.
+    if matches!(real_ext, "ttf" | "otf" | "woff" | "woff2") && size > 32 * 1024 * 1024 {
+        return Err(MediaError::Invalid("Шрифт больше 32 МБ".into()));
+    }
+    Ok(real_ext)
+}
+
 /// Скопировать файл в каталог медиа. Тип определяется по содержимому;
 /// расширение приводится к реальному типу.
 pub fn import(paths: &AppPaths, source: &Path) -> Result<MediaFile, MediaError> {
@@ -248,19 +286,7 @@ pub fn import(paths: &AppPaths, source: &Path) -> Result<MediaFile, MediaError> 
     if !meta.is_file() {
         return Err(MediaError::NotFound);
     }
-    if meta.len() > MAX_FILE_SIZE {
-        return Err(MediaError::TooBig);
-    }
-    let detected = infer::get_from_path(source)?;
-    let Some(t) = detected else {
-        return Err(MediaError::Unsupported("не удалось распознать формат".into()));
-    };
-    let mime = t.mime_type();
-    let real_ext = t.extension();
-    let top = mime.split('/').next().unwrap_or("");
-    if !matches!(top, "image" | "video" | "audio") {
-        return Err(MediaError::Unsupported(mime.to_string()));
-    }
+    let real_ext = detected_extension(source, meta.len())?;
     let orig = source.file_name().and_then(|s| s.to_str()).unwrap_or("file");
     let base = soft_stem(Path::new(orig).file_stem().and_then(|s| s.to_str()).unwrap_or("file"));
     let ext = if real_ext == "mpga" { "mp3" } else { real_ext };
@@ -351,15 +377,7 @@ pub fn import_dir(paths: &AppPaths, dir: &Path) -> (usize, Vec<String>) {
 /// Копия с сохранением имени (для миграции: имена уже в конфиге).
 fn copy_keeping_name(paths: &AppPaths, source: &Path) -> Result<(), MediaError> {
     let name = source.file_name().and_then(|s| s.to_str()).and_then(safe_file_name).ok_or(MediaError::BadName)?;
-    let meta = std::fs::metadata(source)?;
-    if meta.len() > MAX_FILE_SIZE {
-        return Err(MediaError::TooBig);
-    }
-    let t = infer::get_from_path(source)?.ok_or_else(|| MediaError::Unsupported("не распознан".into()))?;
-    let top = t.mime_type().split('/').next().unwrap_or("");
-    if !matches!(top, "image" | "video" | "audio") {
-        return Err(MediaError::Unsupported(t.mime_type().into()));
-    }
+    detected_extension(source, std::fs::metadata(source)?.len())?;
     std::fs::copy(source, paths.media_dir().join(name))?;
     Ok(())
 }
@@ -395,6 +413,24 @@ mod tests {
         assert!(!l[0].used);
         delete(&paths, "evil.png").unwrap();
         assert!(matches!(delete(&paths, "../x"), Err(MediaError::BadName)));
+    }
+
+    #[test]
+    fn import_fonts_by_content() {
+        let dir = tempfile::tempdir().unwrap();
+        let paths = AppPaths::new(dir.path().join("data"));
+        let source = dir.path().join("Гарнитура.ttf");
+        std::fs::write(&source, "<html>").unwrap();
+        assert!(matches!(import(&paths, &source), Err(MediaError::Unsupported(_))));
+        for (bytes, ext) in [
+            (&include_bytes!("../fonts/Jost.ttf")[..], "ttf"),
+            (&include_bytes!("../fonts/SourceCodePro-Regular.woff2")[..], "woff2"),
+        ] {
+            std::fs::write(&source, bytes).unwrap();
+            let f = import(&paths, &source).unwrap();
+            assert_eq!(f.kind, "font");
+            assert_eq!(f.name, format!("Гарнитура.{ext}"));
+        }
     }
 
     #[test]
@@ -436,6 +472,23 @@ mod naming_tests {
         let used = referenced_files(&cfg);
         assert!(used.contains("x.mp4") && used.contains("fb.mp3"));
         assert_eq!(remove_from_sets(&mut cfg, "x.mp4"), 1);
+    }
+
+    #[test]
+    fn text_fonts_are_referenced_and_renamed_even_without_a_media_clip() {
+        let mut cfg = Config::default();
+        let mut cmd = Command::default();
+        cmd.response.media.text.font.font_family = Some("media:Мой шрифт.woff2".into());
+        let mut fb = cmd.response.clone();
+        cfg.commands.push(cmd);
+        fb.media.text.font.font_family = Some("'Мой шрифт.woff2', sans-serif".into());
+        cfg.overlays.push(Overlay { id: "o".into(), name: "o".into(), path: "o".into(), fallback: Some(fb), fallback_enabled: true });
+        assert!(referenced_files(&cfg).contains("Мой шрифт.woff2"));
+        assert_eq!(replace_references(&mut cfg, "Мой шрифт.woff2", "Новый.woff2"), 1);
+        let files = referenced_files(&cfg);
+        assert!(files.contains("Новый.woff2") && !files.contains("Мой шрифт.woff2"));
+        assert_eq!(cfg.commands[0].response.media.text.font.font_family.as_deref(), Some("media:Новый.woff2"));
+        assert_eq!(cfg.overlays.last().unwrap().fallback.as_ref().unwrap().media.text.font.font_family.as_deref(), Some("'Мой шрифт.woff2', sans-serif"));
     }
 
     #[test]

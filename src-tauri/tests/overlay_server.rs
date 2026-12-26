@@ -13,6 +13,7 @@ async fn server_end_to_end() {
     let dir = tempfile::tempdir().unwrap();
     std::fs::write(dir.path().join("a.mp3"), b"ID3fake").unwrap();
     std::fs::write(dir.path().join("evil.html"), b"<script>1</script>").unwrap();
+    std::fs::write(dir.path().join("my.ttf"), b"custom").unwrap();
     let mut cfg = Config::default();
     cfg.normalize();
     cfg.network.overlay_key = "secret".into();
@@ -38,6 +39,17 @@ async fn server_end_to_end() {
     // встроенные шрифты: страница объявляет @font-face, файл отдаётся без ключа, чужое имя — 404
     let page_text = http.get(format!("{base}/overlay/audio?key=secret")).send().await.unwrap().text().await.unwrap();
     assert!(page_text.contains("@font-face{font-family:\"Inter\""), "нет @font-face в странице оверлея");
+    let jost = STANDARD.encode(include_bytes!("../fonts/Jost.ttf"));
+    assert!(page_text.contains(&jost));
+    assert!(page_text.contains("globalThis.SignoreFonts ="));
+    assert!(!page_text.contains("/*__OVERLAY_FONTS__*/"));
+    assert_eq!(http.get(format!("{base}/fonts/my.ttf")).send().await.unwrap().status(), 404);
+    assert_eq!(http.get(format!("{base}/media/my.ttf")).send().await.unwrap().status(), 403);
+    let mine = http.get(format!("{base}/media/my.ttf?key=secret")).header("Origin", "tauri://localhost").send().await.unwrap();
+    assert_eq!(mine.headers()["access-control-allow-origin"], "tauri://localhost");
+    assert_eq!(mine.bytes().await.unwrap().as_ref(), b"custom");
+    let other = http.get(format!("{base}/media/my.ttf?key=secret")).header("Origin", "https://example.com").send().await.unwrap();
+    assert!(!other.headers().contains_key("access-control-allow-origin"));
     let font = http.get(format!("{base}/fonts/Inter.ttf")).send().await.unwrap();
     assert_eq!(font.status(), 200);
     assert_eq!(font.headers().get("content-type").unwrap(), "font/ttf");
@@ -64,7 +76,7 @@ async fn server_end_to_end() {
     for (id, family) in [
         ("inferno", "Noto Serif"), ("camp", "Noto Serif"), ("gm-screen", "Noto Serif"),
         ("win95", "Roboto"), ("journal", "Source Code Pro"), ("phosphor", "Source Code Pro"),
-        ("neon", "Source Code Pro"), ("side-b", "Source Code Pro"),
+        ("neon", "Source Code Pro"), ("side-b", "Source Code Pro"), ("planetarium", "Montserrat"),
     ] {
         let body = http.get(format!("{base}/chat-preset/{id}")).send().await.unwrap().text().await.unwrap();
         let data = body.split_once(r#"id="chat-fonts">"#).unwrap().1.split_once("</script>").unwrap().0;

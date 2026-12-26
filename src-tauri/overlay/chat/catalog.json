@@ -105,6 +105,15 @@
       "controls": [
         { "key": "side", "label": "Сторона перфорации", "choices": { "left": "Слева", "right": "Справа" } }
       ]
+    },
+    {
+      "id": "planetarium", "name": "Планетарий", "icon": "space",
+      "description": "Звёздное небо над горной обсерваторией. Когда зритель упоминает стримера, над чатом пролетает звезда.",
+      "settings": { "fontPx": 20, "maxRows": 12, "frameTitle": "Чат на орбите", "frameAccent": "#8970e8", "frameAccent2": "#ffce88", "sky": "saturn", "meteor": true },
+      "controls": [
+        { "key": "sky", "label": "Рядом с заголовком", "choices": { "saturn": "Планета с кольцами", "moon": "Полумесяц" } },
+        { "key": "meteor", "label": "Падающая звезда при упоминании" }
+      ]
     }
   ]
 }

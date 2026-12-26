@@ -19,6 +19,7 @@ export default function Preview({ style, size, port, onValidity, obsTest }: {
   const [scenario, setScenario] = useState<Scenario>("conversation");
   const [rows, setRows] = useState(() => demoRows(scenario, Date.now()));
   const [error, setError] = useState("");
+  const [failedFonts, setFailedFonts] = useState<string[]>([]);
   const [clipped, setClipped] = useState(false);
   const [scale, setScale] = useState(1);
   const viewport = useRef<HTMLDivElement>(null), canvas = useRef<HTMLDivElement>(null);
@@ -44,7 +45,7 @@ export default function Preview({ style, size, port, onValidity, obsTest }: {
   useEffect(() => {
     let bad = false;
     let timeout: ReturnType<typeof setTimeout>;
-    setError(""); setClipped(false);
+    setError(""); setClipped(false); setFailedFonts([]);
     const start = setTimeout(() => {
       timeout = setTimeout(() => {
         setError("Превью недоступно. Проверьте состояние локального сервера в разделе «Оверлеи».");
@@ -55,6 +56,7 @@ export default function Preview({ style, size, port, onValidity, obsTest }: {
           clearTimeout(timeout); bad = true; setError(report.text || "Ошибка в коде стиля."); onValidity?.(style, false);
         } else if (report.type === "applied") {
           clearTimeout(timeout);
+          setFailedFonts(report.failedFonts ?? []);
           if (!bad) { setError(""); onValidity?.(style, true); }
         } else if (report.type === "fit") setClipped(Boolean(report.clipped));
       };
@@ -81,6 +83,9 @@ export default function Preview({ style, size, port, onValidity, obsTest }: {
         style={{ width: size.width, height: size.height, transform: "scale(" + scale + ")" }} /></div>
     </div>
     {error && <p className="co-error" role="alert">{error}</p>}
+    {failedFonts.length > 0 && !error && <p className="co-hint" role="status">
+      Не удалось загрузить некоторые начертания шрифтов ({failedFonts.join(", ")}). Проверьте текст в OBS или выберите другой шрифт.
+    </p>}
     {clipped && !error && <p className="co-hint">Реплика обрезается по высоте. Увеличьте высоту оверлея или уменьшите шрифт в редакторе стиля.</p>}
   </div>;
 }

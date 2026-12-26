@@ -12,6 +12,29 @@ test("every built-in chat style ships a gallery picture", () => {
   }
 });
 
+test("planetarium only animates new mentions of the streamer with effects enabled", () => {
+  const script = readFileSync(new URL("../src-tauri/overlay/chat/presets/planetarium/script.js", import.meta.url), "utf8");
+  const dataset = { ornaments: "true", motion: "true", optionMeteor: "true" };
+  let onRow, flashes = 0;
+  runInNewContext(script, { document: {
+    getElementById: () => ({ dataset, querySelector: () => ({ animate() { flashes++; } }) }),
+    addEventListener(type, handler) { if (type === "chat:row") onRow = handler; }
+  } });
+  const show = (toHost, arriving) => onRow({ detail: {
+    entry: { toHost }, row: { classList: { contains: cls => arriving && cls === "arriving" } }
+  } });
+  show(true, false);
+  show(false, true);
+  for (const key of Object.keys(dataset)) {
+    dataset[key] = "false";
+    show(true, true);
+    dataset[key] = "true";
+  }
+  assert.equal(flashes, 0);
+  show(true, true);
+  assert.equal(flashes, 1);
+});
+
 const layer = (id, builtin = id) => ({ builtin, width: 480, height: 600, style: {
   id, name: id, code: { html: id, frame: "", css: "font-family: Comfortaa", js: "" }, controls: [], settings: {}
 } });

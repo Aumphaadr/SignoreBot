@@ -36,6 +36,8 @@ export const defaultCommand = (): Command => ({
 
 export const defaultReward = (rewardId: string, rewardTitle: string): Reward => ({
   id: newId("reward"),
+  rouletteId: "",
+  rouletteConfirm: false,
   enabled: true,
   managed: false,
   refundIfUnavailable: false,

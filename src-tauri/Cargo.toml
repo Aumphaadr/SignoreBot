@@ -1,6 +1,6 @@
 [package]
 name = "signorebot"
-version = "1.0.8"
+version = "1.0.9"
 description = "SignoreBot — локальный Twitch-бот с оверлеями для OBS"
 authors = ["Aumphaadr"]
 license = "MIT"

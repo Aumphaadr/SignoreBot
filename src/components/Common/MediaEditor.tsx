@@ -2,8 +2,9 @@
 // текст, предпросмотр, тест на оверлее.
 
 import Icon, { type IconName } from "../Icon";
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import { open } from "@tauri-apps/plugin-dialog";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { pickAndImport, useMediaFiles } from "./mediaFiles";
+import { usePreviewFont } from "./usePreviewFont";
 import { api, errText, type MediaFile, type MediaResponse, type Overlay } from "../../api";
 import { FONT_FAMILIES, MEDIA_ENTER_ANIMATIONS, MEDIA_EXIT_ANIMATIONS, TEXT_ANIMATIONS, defaultMedia, fileKind, formatSize, setKindLabel, substituteSample } from "../../api/defaults";
 import { useAppState } from "../../state/AppState";
@@ -24,35 +25,10 @@ function secondaryKindFor(primary: Kind): Kind | null {
 
 // ------------------------------------------------------------------ файлы
 
-export function useMediaFiles() {
-  const { showNotification } = useNotification();
-  const [files, setFiles] = useState<MediaFile[]>([]);
-  const reload = useCallback(async () => {
-    try { setFiles(await api.mediaList()); } catch (e) { showNotification(`Список медиа: ${errText(e)}`, NOTIFICATION_TYPES.ERROR); }
-  }, [showNotification]);
-  useEffect(() => { void reload(); }, [reload]);
-  return { files, reload };
-}
-
-export async function pickAndImport(accept: Kind | null, showNotification: ReturnType<typeof useNotification>["showNotification"]): Promise<MediaFile[]> {
-  const filters =
-    accept === "video" ? [{ name: "Видео", extensions: ["mp4", "webm", "mov", "m4v"] }]
-    : accept === "audio" ? [{ name: "Аудио", extensions: ["mp3", "wav", "ogg", "m4a", "flac", "opus"] }]
-    : accept === "image" ? [{ name: "Картинки", extensions: ["png", "jpg", "jpeg", "gif", "webp", "bmp"] }]
-    : [{ name: "Медиа", extensions: ["mp4", "webm", "mov", "m4v", "mp3", "wav", "ogg", "m4a", "flac", "opus", "png", "jpg", "jpeg", "gif", "webp", "bmp"] }];
-  const picked = await open({ multiple: true, filters });
-  if (!picked) return [];
-  const paths = Array.isArray(picked) ? picked : [picked];
-  const r = await api.mediaImport(paths);
-  r.errors.forEach((e) => showNotification(`${e}`, NOTIFICATION_TYPES.ERROR, 5000));
-  if (r.files.length) showNotification(`Добавлено файлов: ${r.files.length}`, NOTIFICATION_TYPES.SUCCESS, 2000);
-  return r.files;
-}
-
 function FileBrowser({ files, selected, filter, onSelect, onDelete }: { files: MediaFile[]; selected: string; filter: Kind | null; onSelect: (f: MediaFile) => void; onDelete: (name: string) => void }) {
   const { showConfirm } = useNotification();
   const [q, setQ] = useState("");
-  const list = useMemo(() => files.filter((f) => (!filter || f.kind === filter) && f.name.toLowerCase().includes(q.toLowerCase())), [files, filter, q]);
+  const list = useMemo(() => files.filter((f) => f.kind !== "font" && (!filter || f.kind === filter) && f.name.toLowerCase().includes(q.toLowerCase())), [files, filter, q]);
   const icon = (k: string): IconName => (k === "video" ? "film" : k === "audio" ? "music" : k === "image" ? "image" : "file-text");
   return (
     <div className="file-browser">
@@ -182,8 +158,9 @@ function MediaPreview({ media }: { media: MediaResponse }) {
   const hasText = t.enabled && !!t.content;
   // Как на оверлее: подставляем переменные (тестовые значения).
   const sampleText = substituteSample(t.content);
+  const font = usePreviewFont(show && hasText ? t.font.fontFamily || FONT_FAMILIES[0].value : undefined);
   const textStyle: React.CSSProperties = {
-    ...(t.font.fontFamily ? { fontFamily: t.font.fontFamily } : {}),
+    fontFamily: font?.family,
     ...(t.font.fontSize ? { fontSize: `${t.font.fontSize}px` } : {}),
     ...(t.font.fontWeight ? { fontWeight: t.font.fontWeight } : {}),
     ...(t.font.fontStyle ? { fontStyle: t.font.fontStyle } : {}),
@@ -213,6 +190,7 @@ function MediaPreview({ media }: { media: MediaResponse }) {
       </div>
       {show && (
         <div className="preview-container">
+          {font?.failed && <p className="text-warning">Не удалось загрузить шрифт. Вместо него используется Jost.</p>}
           <div ref={stageRef} className="preview-stage">
             <div style={{ position: "absolute", top: 0, left: 0, width: CANVAS_W, height: CANVAS_H, transform: `scale(${scale})`, transformOrigin: "top left" }}>
               <div ref={wrapRef} className={wrapperClass}>
@@ -292,8 +270,6 @@ export default function MediaEditor({ value, onChange, overlays }: { value: Medi
     } catch (e) { showNotification(`${errText(e)}`, NOTIFICATION_TYPES.ERROR); }
   };
 
-  const [fontMode, setFontMode] = useState<"preset" | "custom">(() =>
-    m.text.font.fontFamily && !FONT_FAMILIES.some((f) => f.value === m.text.font.fontFamily) ? "custom" : "preset");
   const setText = (patch: Partial<MediaResponse["text"]>) => set({ text: { ...m.text, ...patch } });
   const setFont = (patch: Partial<MediaResponse["text"]["font"]>) => setText({ font: { ...m.text.font, ...patch } });
   const setAnim = (patch: Partial<MediaResponse["animation"]>) => set({ animation: { ...m.animation, ...patch } });
@@ -457,24 +433,13 @@ export default function MediaEditor({ value, onChange, overlays }: { value: Medi
             <div className="font-settings">
               <h4><Icon name="letter-case" /> Настройки шрифта</h4>
               <div className="font-settings-grid">
-                <div className="font-setting-item">
-                  <label>Режим выбора шрифта</label>
-                  <div className="font-mode-buttons">
-                    <button type="button" className={`font-mode-btn ${fontMode === "preset" ? "active" : ""}`} onClick={() => setFontMode("preset")}><Icon name="select" /> Из списка</button>
-                    <button type="button" className={`font-mode-btn ${fontMode === "custom" ? "active" : ""}`} onClick={() => setFontMode("custom")}><Icon name="input" /> Свой шрифт</button>
-                  </div>
-                </div>
-                {fontMode === "preset" ? (
-                  <div className="font-setting-item">
-                    <label>Семейство</label>
-<FontPicker value={m.text.font.fontFamily ?? FONT_FAMILIES[0].value} onChange={(v) => setFont({ fontFamily: v })} />
-                  </div>
-                ) : (
-                  <div className="font-setting-item">
-                    <label>Название шрифта</label>
-                    <input type="text" value={(m.text.font.fontFamily ?? "").replace(/'/g, "").replace(/, sans-serif$/, "")} onChange={(e) => setFont({ fontFamily: e.target.value ? `'${e.target.value}', sans-serif` : undefined })} placeholder="например: Roboto, Montserrat" className="custom-font-input" />
-                  </div>
-                )}
+                <FontPicker
+                  label="Семейство шрифта"
+                  value={m.text.font.fontFamily || FONT_FAMILIES[0].value}
+                  onChange={(fontFamily) => setFont({ fontFamily })}
+                  files={files}
+                  reload={reload}
+                />
                 <div className="font-setting-item">
                   <label>Размер: {m.text.font.fontSize ?? 32}px</label>
                   <input type="range" min={12} max={120} value={m.text.font.fontSize ?? 32} onChange={(e) => setFont({ fontSize: parseInt(e.target.value) })} />

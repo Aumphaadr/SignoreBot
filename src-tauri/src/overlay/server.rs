@@ -24,10 +24,33 @@ const OVERLAY_HTML_TEMPLATE: &str = include_str!("../../overlay/overlay.html");
 pub const OVERLAY_CSS: &str = include_str!("../../overlay/overlay.css");
 pub const OVERLAY_SW: &str = include_str!("../../overlay/overlay-sw.js");
 
+// В OBS может не быть даже системного sans-serif. Резервный шрифт приезжает
+// с самой страницей, остальные файлы читаются только при выборе.
+fn overlay_fonts() -> String {
+    use base64::{engine::general_purpose::STANDARD, Engine};
+    let fonts: Vec<_> = super::fonts_gen::FONTS.iter()
+        .map(|f| serde_json::json!({
+            "family": f.family, "weight": f.weight, "style": f.style, "file": f.file,
+            "data": (f.family == "Jost").then(|| STANDARD.encode(f.bytes)),
+        }))
+        .collect();
+    serde_json::to_string(&fonts).unwrap().replace('<', "\\u003c")
+}
+
 /// Страница оверлея со встроенным общим CSS.
 pub fn overlay_html() -> &'static str {
     static HTML: std::sync::OnceLock<String> = std::sync::OnceLock::new();
-    HTML.get_or_init(|| OVERLAY_HTML_TEMPLATE.replace("/*__CHAT_HOST__*/", include_str!("../../overlay/chat/host.js")).replace("/*__SHARED_CSS__*/", &format!("{}\n{}", super::fonts_gen::FONT_FACE_CSS, OVERLAY_CSS)))
+    HTML.get_or_init(|| OVERLAY_HTML_TEMPLATE
+        .replace("/*__CHAT_HOST__*/", include_str!("../../overlay/chat/host.js"))
+        .replace("/*__FONT_LOADER__*/", include_str!("../../overlay/fonts.js"))
+        .replace("/*__OVERLAY_FONTS__*/", &overlay_fonts())
+        .replace("/*__ROULETTE__*/", concat!(
+            include_str!("../../overlay/roulette/art.js"),
+            include_str!("../../overlay/roulette/sound.js"),
+            include_str!("../../overlay/roulette/player.js"),
+            "globalThis.SignoreRoulette.configure(...", include_str!(concat!(env!("OUT_DIR"), "/roulette.json")), ");"
+        ))
+        .replace("/*__SHARED_CSS__*/", &format!("{}\n{}", super::fonts_gen::FONT_FACE_CSS, OVERLAY_CSS)))
 }
 
 #[derive(Clone)]
@@ -126,6 +149,10 @@ async fn media(State(st): State<ServerState>, Path(file): Path<String>, Query(q)
     if !full.is_file() {
         return (StatusCode::NOT_FOUND, "файл не найден").into_response();
     }
+    let editor = req.headers().get(header::ORIGIN).filter(|origin| matches!(origin.as_bytes(),
+        b"tauri://localhost" | b"http://tauri.localhost" | b"https://tauri.localhost"
+        | b"http://localhost:1420" | b"http://127.0.0.1:1420"
+    )).cloned();
     // tower-http ServeFile: поддержка Range для видео.
     let svc = tower_http::services::ServeFile::new(&full);
     let mut resp = match tower::ServiceExt::oneshot(svc, req).await {
@@ -133,7 +160,17 @@ async fn media(State(st): State<ServerState>, Path(file): Path<String>, Query(q)
         Err(_) => return (StatusCode::INTERNAL_SERVER_ERROR, "ошибка чтения файла").into_response(),
     };
     let h = resp.headers_mut();
-    h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
+    if crate::media::kind_of(&name) == "font" {
+        // Предпросмотр Tauri читает байты с другого origin. Как и для прочих
+        // файлов пользователя, ключ проверен до чтения и файл не исполняется.
+        if let Some(origin) = editor {
+            h.insert(header::ACCESS_CONTROL_ALLOW_ORIGIN, origin);
+            h.insert(header::VARY, HeaderValue::from_static("Origin"));
+        }
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, no-store"));
+    } else {
+        h.insert(header::CACHE_CONTROL, HeaderValue::from_static("private, max-age=3600"));
+    }
     h.insert("X-Content-Type-Options", HeaderValue::from_static("nosniff"));
     let mime = mime_guess::from_path(&full).first_or_octet_stream();
     // Всё, что не медиа, отдаём как скачивание — от XSS на origin оверлея.
@@ -209,7 +246,14 @@ async fn ws_session(st: ServerState, mut socket: WebSocket, path: String, overla
                 match inc {
                     Some(Ok(Message::Close(_))) | None | Some(Err(_)) => break,
                     Some(Ok(Message::Ping(d))) => { let _ = socket.send(Message::Pong(d)).await; }
-                    _ => {} // от оверлея ничего не ждём
+                    Some(Ok(Message::Text(text))) if text.len() <= 256 => {
+                        #[derive(Deserialize)]
+                        struct Ack { spin: String, phase: String }
+                        if let Ok(ack) = serde_json::from_str::<Ack>(&text) {
+                            st.hub.spin_ack(id, &ack.spin, &ack.phase);
+                        }
+                    }
+                    _ => {}
                 }
             }
         }

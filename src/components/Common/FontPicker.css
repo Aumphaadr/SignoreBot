@@ -1,23 +1,53 @@
-.font-picker { position: relative; }
+.font-picker { container: picker / inline-size; min-width: 0; }
+.font-picker-label {
+  display: flex; align-items: center; gap: 6px; margin-bottom: 6px;
+  color: var(--text-secondary); font-size: 15px;
+}
+.font-picker-label label { margin: 0; cursor: pointer; }
+.font-picker-row { display: flex; align-items: center; gap: 8px; }
+.font-picker-row > * { min-width: 0; height: 42px; }
 .font-picker-current {
-  width: 100%; display: flex; align-items: center; justify-content: space-between; gap: 10px;
-  height: 42px; padding: 0 12px; background: var(--bg-input); border: 1px solid var(--border-color);
+  flex: 1 1 150px; justify-content: space-between; gap: 6px; padding: 0 10px 0 12px;
+  background: var(--bg-input); border: 1px solid var(--border-color);
   border-radius: var(--border-radius-sm); color: var(--text-primary); font-size: 16px; text-align: left;
 }
-.font-picker-current:hover { background: var(--bg-input-hover); border-color: var(--border-light); }
-.font-picker.open .font-picker-current { border-color: var(--border-focus); }
-.font-picker-arrow { color: var(--text-muted); font-size: 12px; transition: transform .15s; }
-.font-picker.open .font-picker-arrow { transform: rotate(180deg); }
+.font-picker-current span, .font-picker-row select, .font-picker-sample {
+  white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+}
+.font-picker-current:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.font-picker-current[aria-expanded="true"] { border-color: var(--border-focus); }
+.font-picker-arrow { color: var(--text-secondary); width: 20px; height: 20px; flex-shrink: 0; transition: transform .15s; }
+.font-picker-current[aria-expanded="true"] .font-picker-arrow { transform: rotate(180deg); }
+.font-picker-row input, .font-picker-row select { flex: 2 1 164px; width: auto; }
+.font-picker-upload { flex: 0 0 auto; justify-content: center; white-space: nowrap; padding-inline: 12px; }
+
 .font-picker-list {
-  position: absolute; left: 0; right: 0; top: calc(100% + 4px); z-index: 30; margin: 0; padding: 6px; list-style: none;
-  max-height: 340px; overflow-y: auto; background: var(--bg-secondary); border: 1px solid var(--border-color);
+  position: fixed; z-index: 10010; padding: 6px; display: flex; flex-direction: column;
+  background: var(--bg-secondary); border: 1px solid var(--border-color);
   border-radius: var(--border-radius-sm); box-shadow: 0 10px 30px rgba(0,0,0,.45);
 }
-.font-picker-item {
-  display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 6px;
-  cursor: pointer; font-size: 18px; color: var(--text-primary);
+.font-picker-list ul { margin: 0; padding: 0; list-style: none; }
+.font-picker-presets { overflow-y: auto; overscroll-behavior: contain; }
+.font-picker-list .font-picker-actions {
+  flex: none; padding-top: 4px; margin-top: 4px; border-top: 1px solid var(--border-color);
 }
-.font-picker-item:hover { background: var(--bg-hover); }
-.font-picker-item.active { background: var(--accent-light); }
-.font-picker-item.muted { color: var(--text-muted); }
-.font-picker-sample { color: var(--text-muted); font-size: 15px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.font-picker-item {
+  display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 8px 10px; border-radius: 6px;
+  cursor: pointer; font-size: 17px; color: var(--text-primary); white-space: nowrap;
+}
+.font-picker-item:hover, .font-picker-list:not(:hover) .focused { background: var(--bg-hover); }
+.font-picker-item[aria-selected="true"] { background: var(--accent-light); }
+.font-picker-item > .icon { flex: none; color: var(--accent); }
+.font-picker-sample { margin-left: auto; color: var(--text-muted); font-size: 15px; }
+.font-picker-extra { display: inline-flex; gap: 8px; align-items: center; font-size: 16px; }
+
+@container picker (max-width: 500px) {
+  .font-picker-row { flex-wrap: wrap; }
+  .font-picker-row select { flex-basis: 100%; order: 1; }
+  .font-picker-row input { flex-basis: 130px; }
+  .font-picker-upload { flex-grow: 1; }
+}
+@container picker (max-width: 340px) {
+  .font-picker-current { flex-basis: 100%; }
+  .font-picker-row select { order: 0; }
+}

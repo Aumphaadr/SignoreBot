@@ -8,6 +8,7 @@
   const rowSlots = new Set(["name", "badges", "message", "reply", "time", "event"]);
   const frameSlots = new Set(["log", "title", "count"]);
   const fallbackFamilies = { "sans-serif": "Roboto", serif: "Noto Serif", monospace: "Source Code Pro" };
+  const loadedFonts = new Set(), failedFonts = new Set();
   const nodes = new Map();
   const clock = new Intl.DateTimeFormat("ru-RU", { hour: "2-digit", minute: "2-digit" });
   let template, assets, port, lastRows = [];
@@ -75,22 +76,38 @@
     }
   }
 
-  // Keep even the author's generic family ahead of ours on systems where it works.
-  function addFontFallbacks(rules, loaded) {
-    for (const rule of rules) {
-      if (rule.cssRules) addFontFallbacks(rule.cssRules, loaded);
-      if (!(rule instanceof CSSStyleRule)) continue;
-      const decl = rule.style;
-      // A shorthand containing var() can only be read back as the whole shorthand.
-      const prop = decl.fontFamily ? "font-family" : "font";
-      const value = decl.getPropertyValue(prop);
-      const generic = value.match(/(?:^|[\s,])(sans-serif|serif|monospace)$/i)?.[1];
-      if (!generic) continue;
-      const fallback = fallbackFamilies[generic.toLowerCase()];
-      const family = loaded.has(fallback) ? fallback : "Jost";
-      if (value.toLowerCase().includes(family.toLowerCase())) continue;
-      decl.setProperty(prop, value + ', "' + family + '"', decl.getPropertyPriority(prop));
+  function portableStack(family) {
+    const names = family.split(",").map(name => name.trim().replace(/^["']|["']$/g, "").toLowerCase());
+    const preferred = fallbackFamilies[names.at(-1)];
+    const fallback = loadedFonts.has(preferred) ? preferred
+      : loadedFonts.has("Jost") ? "Jost" : loadedFonts.values().next().value;
+    return names.includes(fallback.toLowerCase()) ? "" : family + ', "' + fallback + '"';
+  }
+
+  // Read the cascade without our last resort. A variable can resolve to a
+  // different list on every row or after a resize. Batch reads before writes.
+  function updateFontFallbacks() {
+    if ((builtIn && !failedFonts.size) || !loadedFonts.size) return;
+    const targets = new Set(frameCount ? [frameCount] : []);
+    const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT);
+    for (let node; (node = walker.nextNode());) {
+      if (node.data.trim()) targets.add(node.parentElement);
     }
+    const html = document.documentElement;
+    if (document.querySelector("[data-sb-font]")) html.setAttribute("data-sb-measure", "");
+    const stacks = new Map();
+    const updates = new Map();
+    for (const el of targets) {
+      const family = getComputedStyle(el).fontFamily;
+      if (!stacks.has(family)) stacks.set(family, family && portableStack(family));
+      updates.set(el, stacks.get(family));
+    }
+    for (const [el, stack] of updates) {
+      if (el.style.getPropertyValue("--sb-font-stack") === stack) continue;
+      el.style.setProperty("--sb-font-stack", stack);
+      el.toggleAttribute("data-sb-font", Boolean(stack));
+    }
+    html.removeAttribute("data-sb-measure");
   }
 
   function setFrameColor(property, hex) {
@@ -192,6 +209,7 @@
     let start = 0;
     do {
       document.dispatchEvent(new CustomEvent("chat:layout", { detail: { rows: rows.slice(start) } }));
+      if (start === 0) updateFontFallbacks();
       if (log.offsetHeight <= viewport.clientHeight || start >= rows.length - 1) break;
       rows[start++].hidden = true;
     } while (start < rows.length);
@@ -256,9 +274,6 @@
         const sheet = document.createElement("style");
         sheet.textContent = theme.css;
         document.head.append(sheet);
-        if (!builtIn) addFontFallbacks(sheet.sheet.cssRules, new Set(
-          Array.from(document.fonts).filter(face => face.status === "loaded").map(face => face.family.replace(/["']/g, ""))
-        ));
         if (theme.js.trim()) {
           const script = document.createElement("script");
           script.textContent = theme.js;
@@ -267,10 +282,10 @@
         update(data.rows, data.options, false);
         restoreMissingHeart();
         document.fonts.ready.then(layout);
-        report("applied");
+        applied();
       } else if (data.type === "show" && template) {
         update(data.rows, data.options, data.animate);
-        if (data.check) report("applied");
+        if (data.check) applied();
       }
     } catch (error) { report("error", { text: error.message }); }
   }
@@ -281,14 +296,22 @@
     port.onmessage = event => receive(event.data);
     report("connected");
   });
+  function applied() {
+    report("applied", failedFonts.size ? { failedFonts: [...failedFonts] } : {});
+  }
   async function loadBundledFonts() {
     const tag = document.getElementById("chat-fonts");
     const faces = JSON.parse(tag.textContent);
     tag.remove();
-    await Promise.allSettled(faces.map(async ({ family, weight, style, data }) => {
-      const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
-      const face = await new FontFace(family, bytes, { weight, style }).load();
-      document.fonts.add(face);
+    await Promise.all(faces.map(async ({ family, weight, style, data }) => {
+      try {
+        const bytes = Uint8Array.from(atob(data), c => c.charCodeAt(0));
+        const face = await new FontFace(family, bytes, { weight, style }).load();
+        document.fonts.add(face);
+        loadedFonts.add(family);
+      } catch {
+        failedFonts.add(family);
+      }
     }));
   }
   loadBundledFonts().then(() => report("ready"));

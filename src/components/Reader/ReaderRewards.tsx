@@ -52,9 +52,11 @@ export default function ReaderRewards({ onConfigure }: { onConfigure: () => void
     inFlight.current = true; setBusy(reward.id);
     try {
       const login = status?.broadcaster.login ?? "";
+      const roulette = config.roulettes.find(x=>x.id===reward.rouletteId);
+      if (roulette) await api.rouletteLaunch(roulette,true);
       const outcome = await api.responseTest(reward.response, { user: login, username: login, message: input, input });
       if (outcome.mediaUnavailable) throw new Error(outcome.chatSent ? "Сообщение отправлено, но оверлей недоступен: медиа не доставлено" : "Оверлей недоступен: медиа не доставлено");
-      if (!outcome.chatSent && !outcome.mediaSent) throw new Error("Реакция не выполнена. Проверьте её настройки и подключение");
+      if (!roulette && !outcome.chatSent && !outcome.mediaSent) throw new Error("Реакция не выполнена. Проверьте её настройки и подключение");
       showNotification(`Запущено: ${reward.rewardTitle}`, NOTIFICATION_TYPES.SUCCESS, 2500);
     } catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 6000); }
     finally { inFlight.current = false; if (mounted.current) setBusy(null); }

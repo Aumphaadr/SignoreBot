@@ -18,6 +18,7 @@ export const MENU: { id: string; label: string; icon: IconName }[] = [
   { id: "media", label: "Медиа", icon: "media" },
   { id: "reader", label: "Читать чат", icon: "message-dots" },
   { id: "chat-overlay", label: "Оверлей чата", icon: "palette" },
+  { id: "roulettes", label: "Рулетки", icon: "dice" },
   { id: "notes", label: "Заметки", icon: "sticky-note" },
   { id: "logs", label: "Логи", icon: "file-text" },
   { id: "settings", label: "Настройки", icon: "gear-8" },

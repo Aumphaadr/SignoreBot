@@ -3,6 +3,8 @@
 mod chat_overlay;
 pub use chat_overlay::*;
 pub mod migrate;
+mod roulette;
+pub use roulette::*;
 pub mod schema;
 pub mod store;
 

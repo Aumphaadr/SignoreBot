@@ -9,12 +9,20 @@ import Tooltip from "../Tooltip";
 import { Em, Hint, hintMediaSet } from "../Common/hints";
 import Modal, { ModalActions } from "../Common/Modal";
 import { formatSize } from "../../api/defaults";
-import { pickAndImport, useMediaFiles } from "../Common/MediaEditor";
+import { pickAndImport, useMediaFiles } from "../Common/mediaFiles";
+import { usePreviewFont } from "../Common/usePreviewFont";
 import { useNotification, NOTIFICATION_TYPES } from "../Notification";
 import "../Common/MediaEditor.css";
 
 type MediaSort = "newest" | "oldest" | "name" | "size" | "kind";
-const KIND_ORDER: Record<string, number> = { video: 0, audio: 1, image: 2, unknown: 3 };
+const KIND_ORDER: Record<string, number> = { video: 0, audio: 1, image: 2, font: 3, unknown: 4 };
+
+function FontPreview({ file }: { file: string }) {
+  const font = usePreviewFont("media:" + file);
+  if (!font || font.failed) return <p className="text-muted">{font ? "Не удалось открыть шрифт" : "Загрузка…"}</p>;
+  return <p style={{ fontFamily: font.family, fontSize: 28 }}>Выпало новое задание! Aa Bb Cc 0123456789</p>;
+}
+
 function sortFiles(list: MediaFile[], sort: MediaSort): MediaFile[] {
   const byName = (a: MediaFile, b: MediaFile) => a.name.localeCompare(b.name, "ru", { numeric: true, sensitivity: "base" });
   const out = [...list];
@@ -74,7 +82,7 @@ export default function MediaTab() {
   // «используется/сирота» считает ядро с учётом наборов — после правки наборов перечитываем список
   useEffect(() => { void reload(); }, [sets, reload]);
   const [q, setQ] = useState("");
-  const [kind, setKind] = useState<"all" | "video" | "audio" | "image">("all");
+  const [kind, setKind] = useState<"all" | "video" | "audio" | "image" | "font">("all");
   const [onlyUnused, setOnlyUnused] = useState(false);
   const [preview, setPreview] = useState<MediaFile | null>(null);
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -86,7 +94,7 @@ export default function MediaTab() {
     try { localStorage.setItem("sb.previewVolume", String(volume)); } catch { /* приватный режим */ }
   }, [volume, previewUrl]);
   useEffect(() => {
-    if (!preview) { setPreviewUrl(null); return; }
+    if (!preview || preview.kind === "font") { setPreviewUrl(null); return; }
     let alive = true;
     api.mediaUrl(preview.name).then((u) => { if (alive) setPreviewUrl(u); }).catch(() => setPreviewUrl(null));
     return () => { alive = false; };
@@ -94,13 +102,13 @@ export default function MediaTab() {
   const list = useMemo(() => sortFiles(files.filter((f) => (kind === "all" || f.kind === kind) && (!onlyUnused || !f.used) && (setFilter === "all" || !!sets.find((s) => s.id === setFilter)?.files.includes(f.name)) && f.name.toLowerCase().includes(q.toLowerCase())), sort), [files, kind, onlyUnused, q, setFilter, sets, sort]);
   const unused = files.filter((f) => !f.used);
   const unusedSize = unused.reduce((a, f) => a + f.size, 0);
-  const icon = (k: string): IconName => (k === "video" ? "film" : k === "audio" ? "music" : k === "image" ? "image" : "file-text");
+  const icon = (k: string): IconName => (k === "video" ? "film" : k === "audio" ? "music" : k === "image" ? "image" : k === "font" ? "letter-case" : "file-text");
 
   const del = (name: string) => showConfirm(`Удалить файл "${name}"?`, async () => {
     try { await api.mediaDelete(name); setPreview((p) => (p?.name === name ? null : p)); showNotification(`Файл "${name}" удалён`, NOTIFICATION_TYPES.WARNING, 2000); await reload(); }
     catch (e) { showNotification(`${errText(e)}`, NOTIFICATION_TYPES.ERROR, 3000); }
   });
-  const cleanup = () => showConfirm(`Удалить все неиспользуемые файлы (${unused.length} шт., ${formatSize(unusedSize)})?\n\nЭто файлы, на которые не ссылается ни одна команда, награда, событие или таймер.`, async () => {
+  const cleanup = () => showConfirm(`Удалить все неиспользуемые файлы (${unused.length} шт., ${formatSize(unusedSize)})?\n\nСохранятся файлы из реакций, наборов и рулеток, включая последние 20 запусков в истории.`, async () => {
     try { const n = await api.mediaDeleteUnused(); showNotification(`Удалено файлов: ${n}`, NOTIFICATION_TYPES.SUCCESS, 3000); await reload(); }
     catch (e) { showNotification(`${errText(e)}`, NOTIFICATION_TYPES.ERROR, 3000); }
   });
@@ -109,9 +117,9 @@ export default function MediaTab() {
     <div className="media-tab">
       <div className="commands-header">
         <h2><Icon name="media" /> Медиа</h2>
-        <p className="commands-description">Все файлы, доступные для реакций. Всего: {files.length} ({formatSize(files.reduce((a, f) => a + f.size, 0))}), неиспользуемых: {unused.length} ({formatSize(unusedSize)}).</p>
+        <p className="commands-description">Файлы для реакций и рулеток. Всего: {files.length} ({formatSize(files.reduce((a, f) => a + f.size, 0))}), неиспользуемых: {unused.length} ({formatSize(unusedSize)}).</p>
         <div className="flex gap-2 mt-3">
-          <button className="primary" onClick={() => void pickAndImport(null, showNotification).then((a) => { if (a.length) void reload(); })}><Icon name="upload"  /> Добавить файлы</button>
+          <button className="primary" onClick={() => void pickAndImport("all", showNotification).then((a) => { if (a.length) void reload(); })}><Icon name="upload"  /> Добавить файлы</button>
           <button className="warning" onClick={cleanup} disabled={unused.length === 0}><Icon name="trash"  /> Удалить неиспользуемые</button>
         </div>
       </div>
@@ -151,6 +159,7 @@ export default function MediaTab() {
           <div className="flex gap-2 items-center">
             <select value={kind} onChange={(e) => setKind(e.target.value as typeof kind)} style={{ width: "auto" }}>
               <option value="all">Все типы</option><option value="video">Видео</option><option value="audio">Аудио</option><option value="image">Картинки</option>
+              <option value="font">Шрифты</option>
             </select>
             {sets.length > 0 && (
               <select value={setFilter} onChange={(e) => setSetFilter(e.target.value)} style={{ width: "auto" }}>
@@ -176,7 +185,7 @@ export default function MediaTab() {
                 <span className="file-icon"><Icon name={icon(f.kind)} /></span>
                 <span className="file-name" title={f.name}>{f.name}</span>
                 {setsOf(f.name).map((s) => <Hint key={s.id} text={<>файл <Em>«{f.name}»</Em> входит в набор <Em>«{s.name}»</Em></>}><span className="badge badge-info">{s.name}</span></Hint>)}
-                {!f.used && <Hint text={<>файл <Em>«{f.name}»</Em> не используется ни одной реакцией и не входит ни в один набор</>}><span className="badge badge-warning">сирота</span></Hint>}
+                {!f.used && <Hint text={<>файл <Em>«{f.name}»</Em> не используется в реакциях, наборах, рулетках или истории запусков</>}><span className="badge badge-warning">сирота</span></Hint>}
                 <span className="file-size">{formatSize(f.size)}</span>
                 <button className="delete-file-btn" title="Удалить" onClick={(e) => { e.stopPropagation(); del(f.name); }}><Icon name="trash"  /></button>
               </div>
@@ -191,6 +200,7 @@ export default function MediaTab() {
               <button className="primary" onClick={() => void saveFile()}><Icon name="save" /> Сохранить</button>
             </ModalActions>
             {previewUrl && preview.kind === "image" && <img src={previewUrl} alt="" />}
+            {preview.kind === "font" && <FontPreview file={preview.name} />}
             {previewUrl && preview.kind === "video" && <video ref={(el) => { playerRef.current = el; }} src={previewUrl} controls preload="auto" onLoadedMetadata={(e) => { e.currentTarget.volume = volume; }} />}
             {previewUrl && preview.kind === "audio" && <audio ref={(el) => { playerRef.current = el; }} src={previewUrl} controls preload="auto" onLoadedMetadata={(e) => { e.currentTarget.volume = volume; }} />}
             {previewUrl && (preview.kind === "video" || preview.kind === "audio") && (
@@ -201,10 +211,11 @@ export default function MediaTab() {
               </div>
             )}
             {preview.kind === "unknown" && <p className="text-muted">Неизвестный тип файла — предпросмотр недоступен.</p>}
-            <div className="form-hint" style={{ marginTop: 10 }}>{formatSize(preview.size)} · {new Date(preview.modified).toLocaleString("ru-RU")} · {preview.used ? "используется в реакциях" : "не используется (сирота)"}</div>
+            <div className="form-hint" style={{ marginTop: 10 }}>{formatSize(preview.size)} · {new Date(preview.modified).toLocaleString("ru-RU")} · {preview.used ? "используется" : "не используется (сирота)"}</div>
             <div className="media-file-settings">
               <label className="media-file-name-label">Имя файла <Tooltip text={`Расширение менять нельзя — по нему бот понимает тип файла; можно его не писать. Кириллица, пробелы и скобки допустимы; символы, которые не пускает Windows (< > : " / \\ | ? *), заменятся на подчёркивание. Ссылки на файл в реакциях и наборах обновятся сами.`} /></label>
               <input type="text" className="media-file-name-input" value={draftName} onChange={(e) => setDraftName(e.target.value)} onKeyDown={(e) => { if (e.key === "Enter") void saveFile(); }} />
+              {preview.kind !== "font" && <>
               <h4><Icon name="layers" /> Наборы</h4>
               {sets.length === 0 ? <p className="form-hint">Наборов пока нет — создайте набор в блоке «Наборы» над списком файлов.</p> : (
                 <div className="media-file-sets">
@@ -216,6 +227,7 @@ export default function MediaTab() {
                   ))}
                 </div>
               )}
+              </>}
             </div>
           </div>
         )}

@@ -3,15 +3,17 @@
 // что из этого получилось.
 
 import Icon from "../Icon";
-import { api, errText, type Response } from "../../api";
+import { api, errText, type Response, type Roulette } from "../../api";
 import { useNotification, NOTIFICATION_TYPES } from "../Notification";
 
-export default function TestButton({ response, vars, eventType }: { response: Response; vars?: Record<string, string>; eventType?: string }) {
+export default function TestButton({ response, vars, eventType, roulette }: { response: Response; vars?: Record<string, string>; eventType?: string; roulette?: Roulette }) {
   const { showNotification } = useNotification();
   const run = async () => {
     try {
+      if (roulette) await api.rouletteLaunch(roulette,true);
       const r = await api.responseTest(response, vars ?? {}, eventType ?? null);
       const parts: string[] = [];
+      if (roulette) parts.push("рулетка принята в очередь");
       let ok = true;
       if (r.chatEnabled) {
         const announcement = response.chat.delivery === "announcement";
@@ -28,7 +30,7 @@ export default function TestButton({ response, vars, eventType }: { response: Re
         else if (r.mediaUnavailable) { ok = false; parts.push("оверлей не подключён — медиа ждёт в очереди или сработал резерв"); }
         else { ok = false; parts.push("медиа не отправлено"); }
       }
-      if (!r.chatEnabled && !r.mediaEnabled) { ok = false; parts.push("реакция пуста — включите текст в чат или медиа"); }
+      if (!roulette && !r.chatEnabled && !r.mediaEnabled) { ok = false; parts.push("реакция пуста — включите текст в чат или медиа"); }
       showNotification(`Тест: ${parts.join("; ")}`, ok ? NOTIFICATION_TYPES.SUCCESS : NOTIFICATION_TYPES.WARNING, 5000);
     } catch (e) { showNotification(errText(e), NOTIFICATION_TYPES.ERROR, 6000); }
   };

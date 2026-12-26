@@ -239,6 +239,10 @@ pub fn parse_notifications(sub_type: &str, ev: &Value) -> Vec<TwitchEvent> {
     if !user_login.trim().is_empty() {
         events.push(TwitchEvent::Activity { user_login });
     }
+    // У наград с пропуском очереди запрос уже закрыт в момент создания.
+    if sub_type == "channel.channel_points_custom_reward_redemption.add" && s(ev, "status").eq_ignore_ascii_case("fulfilled") {
+        events.push(TwitchEvent::RedemptionUpdate { redemption_id: s(ev, "id"), reward_id: s(&ev["reward"], "id"), status: "fulfilled".into() });
+    }
     events.extend(parse_notification(sub_type, ev));
     if sub_type == "channel.chat.notification" && !b(ev, "chatter_is_anonymous") && !raid_notice {
         let chat = chat_message(ev);
@@ -513,6 +517,11 @@ async fn handle_text(p: &SessionParams, dedup: &mut Deduper, v: &Value) {
     }
     let sub_type = v.pointer("/metadata/subscription_type").and_then(|x| x.as_str()).unwrap_or("");
     let ev = v.pointer("/payload/event").cloned().unwrap_or(Value::Null);
+    if sub_type.starts_with("channel.channel_points_custom_reward_redemption.")
+        && ev.get("broadcaster_user_id").and_then(Value::as_str).is_some_and(|id| id != p.broadcaster_id)
+    {
+        return;
+    }
     let timestamp = v.pointer("/metadata/message_timestamp").and_then(Value::as_str).unwrap_or("");
     p.reader.ingest(&p.broadcaster_id, sub_type, msg_id, timestamp, &ev);
     for e in parse_notifications(sub_type, &ev) {

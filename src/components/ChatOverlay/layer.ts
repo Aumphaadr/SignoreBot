@@ -4,7 +4,7 @@ import "../../../src-tauri/overlay/chat/host.js";
 
 export type Size = { width: number; height: number };
 export type Snapshot = { now: number; rows: DemoRow[]; generation: number; moderation: number };
-export type FrameReport = { type: string; text?: string; clipped?: boolean };
+export type FrameReport = { type: string; text?: string; clipped?: boolean; failedFonts?: string[] };
 export interface Layer {
   configure(layer: { style: ChatStyle }, snapshot: Snapshot): void;
   update(snapshot: Snapshot): void;

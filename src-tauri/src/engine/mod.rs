@@ -7,6 +7,7 @@ pub mod delivery;
 mod delivery_tests;
 pub mod message;
 pub mod periodic;
+pub mod roulette;
 pub mod shoutout;
 
 use crate::config::{ChatDelivery, ChatResponse, Config, QueueMode, Response, SharedConfig};
@@ -32,6 +33,7 @@ const MAX_RECENT_CHATTERS: usize = 200;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub enum Changed {
+    Roulette,
     Shoutout,
     EventSub,
     Viewers,
@@ -163,6 +165,7 @@ impl SetDeck {
 #[derive(Debug, Clone)]
 struct RewardOutcome {
     reward: crate::config::Reward,
+    roulette_ctx: Option<ActionCtx>,
     media_unavailable: bool,
     unavailable_overlays: Vec<String>,
     media_sent: bool,
@@ -191,6 +194,7 @@ pub struct ActionCtx {
 }
 
 pub struct Engine {
+    pub roulette: roulette::Controller,
     pub reader: Arc<crate::chat::ChatHub>,
     pub config: SharedConfig,
     pub auth: Arc<AuthManager>,
@@ -231,7 +235,8 @@ impl Engine {
         // redemptions.json — рядом с логами, в корне каталога данных
         let redemptions_file = deleted_log.parent().and_then(|p| p.parent()).map(|p| p.join("redemptions.json")).unwrap_or_else(|| std::path::PathBuf::from("redemptions.json"));
         let matcher = banwords::Matcher::compile(&config.read().banwords);
-        Arc::new(Self {
+        Arc::new_cyclic(|this| Self {
+            roulette: roulette::Controller::new(this.clone(), redemptions_file.with_file_name("roulette-history.json")),
             reader: Arc::new(crate::chat::ChatHub::default()),
             config,
             auth,
@@ -696,6 +701,7 @@ impl Engine {
     /// Погашение закрыто в Twitch (стример/модератор/бот) — отмечаем.
     pub fn on_redemption_update(&self, redemption_id: &str, status: &str) {
         let st = match status { "canceled" => "canceled", "fulfilled" => "fulfilled", _ => return };
+        self.roulette.closed(redemption_id, st == "canceled");
         if self.set_redemption_status(redemption_id, st) {
             tracing::info!(target: "signorebot::rewards", "Погашение {redemption_id}: {}", if st == "canceled" { "баллы возвращены" } else { "выполнено" });
         }
@@ -968,6 +974,10 @@ impl Engine {
         }
         let outcome = run.outcome.get_or_init(|| self.run_reward(reward_id, user, input, key)).await;
         if let (Some(id), Some(out)) = (event_id, outcome) {
+            if let Some(ctx) = &out.roulette_ctx {
+                self.roulette.redeem(&out.reward, id, ctx);
+                return;
+            }
             self.finish_redemption(&out.reward, reward_id, id, user, out).await;
         }
     }
@@ -995,12 +1005,18 @@ impl Engine {
             antispam_user: Some(user.to_lowercase()),
             reply_to: key.map(ReplyTarget::Event),
         };
+        // Чат может прийти первым. Прокрутку запускает только подтверждённый
+        // EventSub-запрос с ID, ответ в чат отправится после показа.
+        if !reward.roulette_id.is_empty() {
+            return Some(RewardOutcome { reward, roulette_ctx: Some(ctx), media_unavailable: false,
+                unavailable_overlays: vec![], media_sent: false });
+        }
         // Награда с возвратом: медиа для выключенного оверлея не откладываем —
         // иначе зритель получит и баллы назад, и медиа через полминуты. Это
         // верно и для чат-пути: id погашения принесёт EventSub следом.
         let manages = reward.managed && reward.refund_if_unavailable;
         let (out, _) = self.start_response(&reward.response, &ctx, !manages).await;
-        Some(RewardOutcome { reward, media_unavailable: out.media_unavailable, unavailable_overlays: out.unavailable_overlays, media_sent: out.media_sent })
+        Some(RewardOutcome { reward, roulette_ctx: None, media_unavailable: out.media_unavailable, unavailable_overlays: out.unavailable_overlays, media_sent: out.media_sent })
     }
 
     /// Учёт погашения после выполнения реакции: запись в невыполненные,

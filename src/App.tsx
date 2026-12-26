@@ -14,6 +14,7 @@ import BanWordsTab from "./components/BanWords/BanWordsTab";
 import MediaTab from "./components/Media/MediaTab";
 import ReaderTab from "./components/Reader/ReaderTab";
 import ChatOverlayTab from "./components/ChatOverlay/ChatOverlayTab";
+import RouletteTab from "./components/Roulette/RouletteTab";
 import NotesTab from "./components/Notes/NotesTab";
 import LogsTab from "./components/Logs/LogsTab";
 import SettingsTab from "./components/Settings/SettingsTab";
@@ -37,6 +38,7 @@ function Content({ tab, goTo }: { tab: string; goTo: (t: string) => void }) {
     case "banwords": return <BanWordsTab />;
     case "media": return <MediaTab />;
     case "chat-overlay": return <ChatOverlayTab goTo={goTo} />;
+    case "roulettes": return <RouletteTab goTo={goTo} />;
     case "notes": return <NotesTab />;
     case "logs": return <LogsTab />;
     case "settings": return <SettingsTab />;

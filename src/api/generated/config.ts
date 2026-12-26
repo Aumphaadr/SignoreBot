@@ -95,7 +95,7 @@ export type Config = { version: number, twitch: TwitchSettings, network: Network
 /**
  * Наборы медиа: реакция может показывать случайный файл из набора.
  */
-mediaSets: Array<MediaSet>, obs: ObsSettings, notes: Array<Note>, chatOverlay: ChatOverlayConfig, chatReader: ChatReaderSettings, updates: UpdateSettings, app: AppSettings, };
+mediaSets: Array<MediaSet>, obs: ObsSettings, notes: Array<Note>, chatOverlay: ChatOverlayConfig, roulettes: Array<Roulette>, chatReader: ChatReaderSettings, updates: UpdateSettings, app: AppSettings, };
 
 export type EventReaction = { enabled: boolean, 
 /**
@@ -268,7 +268,15 @@ refundIfUnavailable: boolean,
 /**
  * Id награды, с которой сделана управляемая копия (для подсказок).
  */
-originalRewardId: string | null, copiedImage?: string, };
+originalRewardId: string | null, copiedImage?: string, rouletteId: string, rouletteConfirm: boolean, };
+
+export type Roulette = { id: string, name: string, overlayId: string, skin: string, common: string, pin: string, cellFont: string, resultFont: string, direction: RouletteDirection, tilt: number, duration: number, hold: number, delay: number, animation: MediaAnimation, equal: boolean, showOdds: boolean, cells: Array<RouletteCell>, volume: number, muted: boolean, background: RouletteSound, tick: RouletteSound, finish: RouletteSound, };
+
+export type RouletteCell = { id: string, text: string, art: string, enabled: boolean, weight: number, hideText: boolean, cover: boolean, };
+
+export type RouletteDirection = "right" | "left";
+
+export type RouletteSound = { effect: string, volume: number, };
 
 export type ShoutoutSettings = { 
 /**

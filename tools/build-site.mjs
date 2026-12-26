@@ -11,7 +11,7 @@
 // (каркас), site/pages/<slug>.html (содержимое <main>), site/style.css,
 // site/app.js. Картинки, шрифты и логотип лежат сразу в docs/.
 //
-// Версия — только из package.json: ссылки на файлы релиза, размеры
+// Для сборок -dev сайт остаётся на последнем выпуске. Ссылки на файлы, размеры
 // (site/release.json), дата и «что нового» (раздел CHANGELOG этой версии)
 // подставляются на карточки скачивания, а docs/version.json с теми же данными
 // читает приложение при проверке обновлений. Раздела в CHANGELOG нет — сборка
@@ -20,6 +20,7 @@
 import { copyFileSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { siteVersion } from "./site-version.mjs";
 
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), "..");
 const SRC = join(ROOT, "site");
@@ -29,13 +30,14 @@ const pages = JSON.parse(readFileSync(join(SRC, "pages.json"), "utf8"));
 
 // ─── версия, релиз, «что нового» ────────────────────────────────────────────
 const pkg = JSON.parse(readFileSync(join(ROOT, "package.json"), "utf8"));
-const VERSION = pkg.version;
+const changelog = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8");
+const VERSION = siteVersion(pkg.version, changelog);
 const REPO = /github\.com\/([^/]+\/[^/.]+)/.exec(pkg.repository?.url ?? "")?.[1];
 if (!REPO) throw new Error("package.json: repository.url должен указывать на GitHub — от него строятся ссылки на файлы релиза");
 const SITE = (pkg.homepage ?? "").replace(/\/?$/, "/");
 if (!SITE.startsWith("http")) throw new Error("package.json: нет homepage — адрес сайта нужен для version.json");
 
-const changelogLines = readFileSync(join(ROOT, "CHANGELOG.md"), "utf8").split("\n");
+const changelogLines = changelog.split("\n");
 const sectionAt = changelogLines.findIndex((l) => l.startsWith(`## ${VERSION} — `));
 const DATE = sectionAt >= 0 ? /— (\d{4}-\d{2}-\d{2})\s*$/.exec(changelogLines[sectionAt])?.[1] : undefined;
 if (!DATE) throw new Error(`CHANGELOG.md: нет раздела «## ${VERSION} — ГГГГ-ММ-ДД» — заполните его перед сборкой сайта`);

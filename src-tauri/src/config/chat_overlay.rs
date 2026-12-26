@@ -128,7 +128,7 @@ mod tests {
         let mut cfg: Config = serde_json::from_str("{}").unwrap();
         assert!(cfg.chat_overlay.outputs.is_empty());
         let original = chat_presets().iter().find(|s| s.id == "camp").unwrap();
-        assert_eq!(chat_presets().len(), 15);
+        assert_eq!(chat_presets().len(), 16);
         let mut copy = original.clone();
         copy.id = "user_camp".into();
         copy.name = "Мой чат".into();

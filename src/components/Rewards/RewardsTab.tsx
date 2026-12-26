@@ -14,6 +14,7 @@ import Modal, { ModalActions } from "../Common/Modal";
 import ListSort, { useListSort } from "../Common/ListSort";
 import { availableRewards, rewardSortOptions, sortedRewardCards } from "../Common/listSorting";
 import ResponseEditor from "../Common/ResponseEditor";
+import { RewardRoulette } from "../Roulette/Rewards";
 import { VariableBadge, VariableBadges } from "../Common/VariableBadge";
 import { useNotification, NOTIFICATION_TYPES } from "../Notification";
 import "./RewardsTab.css";
@@ -166,7 +167,8 @@ export default function RewardsTab() {
       <div className="rewards-list">
         {rewards.length === 0 && <div className="empty-rewards"><p><Icon name="inbox" /> Реакции на награды не настроены</p><p className="hint">Нажмите «Добавить реакцию»</p></div>}
         {cards.map(({ reaction: r, info }) => {
-          const ov = r.response.media.enabled && r.response.media.overlay ? config.overlays.find((o) => o.id === r.response.media.overlay) : null;
+          const roulette = config.roulettes.find(x => x.id === r.rouletteId);
+          const ov = config.overlays.find(o => o.id === (roulette?.overlayId || (r.response.media.enabled && r.response.media.overlay)));
           return (
             <div key={r.id} className={`reward-card ${!r.enabled ? "disabled" : ""}`}>
               <div className="reward-card-header">
@@ -177,8 +179,9 @@ export default function RewardsTab() {
                   {verified && !info && <Hint text={hintRewardMissing(r.rewardTitle)}><span className="reward-status-badge disabled">нет на канале</span></Hint>}
                   {info?.isManaged && <Hint text={<>награда <Em>«{r.rewardTitle}»</Em> создана через бота: бот может менять её и возвращать баллы зрителям</>}><span className="reward-status-badge managed"><Icon name="robot" /></span></Hint>}
                   {r.managed && r.originalRewardId && <Hint text={<>копия ещё с пометкой «(бот)»: удалите оригинал в панели Twitch и нажмите «Убрать пометку» в редакторе</>}><span className="reward-status-badge warning-badge">оригинал не удалён</span></Hint>}
-                  {r.refundIfUnavailable && info?.isManaged && <Hint text={<>если оверлей выключен, бот вернёт баллы зрителю; удачные погашения бот закрывает сам</>}><span className="reward-status-badge refund"><Icon name="undo" /> возврат</span></Hint>}
-                  <Hint text={hintReaction({ kind: "reward", name: r.rewardTitle }, r.response)}><span className="reward-type-badge">{reactionBadge(r.response)}</span></Hint>
+                  {r.refundIfUnavailable && info?.isManaged && !info.skipQueue && <Hint text="Если показ не начался из-за недоступного оверлея, бот запросит возврат баллов."><span className="reward-status-badge refund"><Icon name="undo" /> возврат</span></Hint>}
+                  {roulette && <Hint text={`Награда запускает рулетку «${roulette.name}».`}><span className="reward-type-badge"><Icon name="dice"/> {roulette.name}</span></Hint>}
+                  {(!roulette || r.response.chat.enabled) && <Hint text={hintReaction({ kind: "reward", name: r.rewardTitle }, r.response)}><span className="reward-type-badge">{reactionBadge(r.response)}</span></Hint>}
                   {ov && <Hint text={hintOverlay(ov)}><span className="overlay-badge"><Icon name="monitor" /> {ov.name}</span></Hint>}
                   {!ov && r.response.media.enabled && <Hint text={hintOverlayAll(config.overlays)}><span className="overlay-badge all-overlays"><Icon name="radio-tower" /> Все оверлеи</span></Hint>}
                 </div>
@@ -312,7 +315,7 @@ function RewardEditor({ initial, isNew, onSave, info, onMakeCopy, onFinishCopy, 
         <label className={`toggle-label ${managed ? "" : "disabled"}`}>
           <span className="toggle-switch"><input type="checkbox" checked={r.refundIfUnavailable} disabled={!managed} onChange={(e) => setR({ ...r, refundIfUnavailable: e.target.checked })} /><span className="toggle-slider"></span></span>
           <span className="toggle-text">Возвращать баллы, если оверлей недоступен</span>
-          <Tooltip text="Если медиа не дошло до оверлея (он был выключен), бот отменит погашение — Twitch вернёт зрителю баллы. Взамен бот сам закрывает удачные погашения, чтобы они не копились в очереди запросов. Работает только для наград, созданных через бота: Twitch разрешает это только приложению-создателю." />
+          <Tooltip text={r.rouletteId ? "Если показ не начался, бот запросит возврат баллов. Подтверждение после показа настраивается на вкладке «Рулетка»." : "Бот запросит возврат за недоставленное медиа и закроет успешные погашения. Доступно для наград, созданных через бота."} />
         </label>
         {!managed && info && (
           <div className="form-hint">
@@ -326,14 +329,23 @@ function RewardEditor({ initial, isNew, onSave, info, onMakeCopy, onFinishCopy, 
         {!info && <div className="form-hint">Список наград канала недоступен (бот не запущен) — управление возвратом появится, когда бот подключится.</div>}
       </div>
       <ModalActions>
-        <TestButton response={r.response} vars={{ user: "TestUser", message: "тест" }} />
-        <button onClick={() => onSave(r)} className="save-reward-btn primary">{isNew ? <><Icon name="plus"  /> Создать реакцию</> : <><Icon name="save"  /> Сохранить</>}</button>
+        <TestButton response={r.response} roulette={config.roulettes.find(x=>x.id===r.rouletteId)} vars={{ user: "TestUser", message: "тест" }} />
+        <button onClick={() => onSave({
+          ...r, managed: info?.isManaged ?? r.managed,
+          enabled: initial.rouletteId && !r.rouletteId && !r.response.chat.enabled && !r.response.media.enabled ? false : r.enabled,
+        })} className="save-reward-btn primary">{isNew ? <><Icon name="plus"  /> Создать реакцию</> : <><Icon name="save"  /> Сохранить</>}</button>
       </ModalActions>
       <div className="reward-editor-header">
         <div className="reward-id-info"><span className="reward-id-label">Reward ID:</span><code className="reward-id-value">{r.rewardId}</code></div>
         <p className="reward-vars-hint"><Icon name="braces" /> Доступные переменные: <VariableBadges className="inline-variable-list" variables={VARS} descriptions={DESCR} /></p>
       </div>
-      <ResponseEditor value={r.response} onChange={(response) => setR({ ...r, response })} overlays={config.overlays} variables={VARS} />
+      <ResponseEditor value={r.response} onChange={response=>{
+        if(response.media.enabled&&r.rouletteId){showNotification("Сначала отключите запуск рулетки.",NOTIFICATION_TYPES.WARNING);return;}
+        setR({...r,response});
+      }} overlays={config.overlays} variables={VARS} extraTab={{
+        label:<><Icon name="dice"/> Рулетка {r.rouletteId&&<Icon name="check"/>}</>,
+        content:<RewardRoulette r={r} info={info} change={setR}/>
+      }}/>
     </div>
   );
 }

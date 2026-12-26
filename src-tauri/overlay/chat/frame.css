@@ -1,4 +1,9 @@
 * { box-sizing: border-box; }
+/* The author may use !important or a font shorthand. Keep both intact while
+   adding the last family to the resolved stack of a text slot. */
+@layer signore-fonts {
+  :root:not([data-sb-measure]) [data-sb-font] { font-family: var(--sb-font-stack) !important; }
+}
 html, body, #chat { width: 100%; height: 100%; margin: 0; overflow: hidden; background: transparent; }
 [hidden] { display: none !important; }
 #chat { position: relative; font: 20px/1.35 Jost, sans-serif; color: white; }

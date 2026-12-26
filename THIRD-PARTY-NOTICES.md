@@ -51,7 +51,7 @@ GitHub, в том числе с сайта и из репозитория наб
 [Klaarheid Icons](https://aumphaadr.github.io/Klaarheid-Icons/) ([репозиторий](https://github.com/Aumphaadr/Klaarheid-Icons)),
 который разработан автором SignoreBot и опубликован под лицензией **MIT-0**.
 Лицензия разрешает любое использование без условий и без упоминания автора.
-В SignoreBot входят 126 значков набора в варианте «контур заливкой»; они лежат
+В SignoreBot входят 125 значков набора в варианте «контур заливкой»; они лежат
 в `src/assets/icons/klaarheid/` — это копии файлов набора байт в байт.
 
 Раздел пересобирается командой `npm run icons:sync`.
@@ -64,13 +64,15 @@ GitHub, в том числе с сайта и из репозитория наб
 
 ## Логотип и значок приложения
 
-Логотип (`src/assets/logo.svg`, `docs/logo.svg`), значок приложения (`src-tauri/icons/`,
-`public/favicon.svg`) и иллюстрация на главной странице сайта (`docs/img/hero.jpg`)
-сгенерированы с помощью ИИ и доработаны вручную автором проекта; распространяются на
-условиях лицензии проекта (MIT).
+Логотип (`src/assets/logo.svg`, `docs/logo.svg`) и значок приложения (`src-tauri/icons/`,
+`public/favicon.svg`) сгенерированы с помощью ИИ и доработаны вручную автором проекта.
+Они распространяются на условиях лицензии проекта (MIT).
 
 ## Сайт
 
+- Иллюстрация на главной (`docs/img/hero.jpg`) создана с помощью ИИ по значку SignoreBot.
+  Кадр рулетки (`docs/img/hero-roulette.webp`) получен из оверлея SignoreBot в OBS.
+  Оба изображения распространяются на условиях лицензии проекта (MIT).
 - Снимки экрана SignoreBot в уроках (`docs/img/`) сделаны для проекта (MIT).
 - Снимки окон OBS Studio и страниц Twitch в уроках (`docs/img/overlays-obs-*.png`,
   `periodic-obs.png`, `tips-obs-websocket.png`, `auth-twitch-*.png`) показывают чужие

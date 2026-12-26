@@ -21,6 +21,7 @@ import { renderIconsModule, OUT as ICONS_TS } from "./build-icons.mjs";
 import { checkIconFormat } from "./icon-format.mjs";
 import { klaarheidSection } from "./sync-icons.mjs";
 import { allowed, checkLicenses, parseLicense } from "./licenses.mjs";
+import { siteVersion } from "./site-version.mjs";
 
 const ROOT = join(fileURLToPath(new URL(".", import.meta.url)), "..");
 const read = (rel) => readFileSync(join(ROOT, rel), "utf8");
@@ -88,10 +89,10 @@ function checkLocalOnly() {
   const must = ["index.html", "src/main.tsx", "src/components/Icon/icons.ts", "src-tauri/overlay/overlay.html", "site/app.js", "docs/index.html", "public/favicon.svg"];
   const missing = must.filter((m) => !files.includes(m));
   if (missing.length) bad("страж внешних адресов не видит файлов", missing);
-  const pkgVersion = JSON.parse(read("package.json")).version;
+  const expectedVersion = siteVersion(JSON.parse(read("package.json")).version, read("CHANGELOG.md"));
   const vj = existsSync(join(ROOT, "docs/version.json")) ? JSON.parse(read("docs/version.json")) : null;
   if (!vj) bad("нет docs/version.json — npm run site");
-  else if (vj.version !== pkgVersion) bad(`docs/version.json называет ${vj.version}, а package.json — ${pkgVersion}: npm run site`);
+  else if (vj.version !== expectedVersion) bad(`docs/version.json называет ${vj.version}, ожидается ${expectedVersion}: npm run site`);
   else ok(`docs/version.json: версия ${vj.version} от ${vj.date}, файлов ${Object.keys(vj.files ?? {}).length}`);
 
   // самопроверка на обратном

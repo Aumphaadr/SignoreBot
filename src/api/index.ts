@@ -32,6 +32,7 @@ export type ConfigSection = keyof Config;
 
 /** События ядра → окно. */
 export type ChangedWhat =
+  | "roulette"
   | "reader"
   | "auth"
   | "shoutout"
@@ -46,6 +47,10 @@ export type ChangedWhat =
   | "rewards";
 
 export const api = {
+  rouletteLaunch: (roulette: import("./generated/config").Roulette, test = false) => invoke<void>("roulette_launch", { roulette, test }),
+  rouletteCancel: (id: string) => invoke<void>("roulette_cancel", { id }),
+  rouletteReplay: (id: string) => invoke<void>("roulette_replay", { id }),
+  rouletteStatus: () => invoke<import("./generated/api").RouletteStatus>("roulette_status"),
   rewardImagesSave: (id: string, directory: string) => invoke<string>("reward_images_save", { id, directory }),
   chatReaderSend: (text: string) => invoke<void>("chat_reader_send", { text }),
   chatOverlayTest: (overlayId: string, test: { style: import("./generated/config").ChatStyle; width: number; height: number; rows: unknown[]; assets: Record<string, { image: string }> } | null) =>

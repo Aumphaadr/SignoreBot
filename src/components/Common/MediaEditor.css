@@ -704,63 +704,6 @@
   margin-bottom: 6px;
 }
 
-.font-mode-buttons {
-  display: flex;
-  gap: 10px;
-  margin-bottom: 5px;
-}
-
-.font-mode-btn {
-  background: var(--bg-input);
-  color: var(--text-secondary);
-  border: 1px solid var(--border-color);
-  padding: 6px 14px;
-  border-radius: 20px;
-  font-size: 14px;
-  cursor: pointer;
-  transition: var(--transition);
-  flex: 1;
-  text-align: center;
-}
-
-.font-mode-btn:hover {
-  background: var(--bg-hover);
-  color: var(--text-primary);
-}
-
-.font-mode-btn.active {
-  background: var(--accent);
-  color: white;
-  border-color: var(--accent);
-}
-
-.font-select {
-  width: 100%;
-  background-color: var(--bg-input);
-  border: 1px solid var(--border-color);
-  color: var(--text-primary);
-  padding: 8px 12px;
-  border-radius: var(--border-radius-sm);
-  font-size: 14px;
-  cursor: pointer;
-}
-
-.custom-font-input {
-  width: 100%;
-  background: var(--bg-input);
-  border: 1px solid var(--border-color);
-  color: var(--text-primary);
-  padding: 8px 12px;
-  border-radius: var(--border-radius-sm);
-  font-size: 14px;
-  font-family: var(--font-mono);
-}
-
-.custom-font-input:focus {
-  border-color: var(--accent);
-  outline: none;
-}
-
 .font-setting-item input[type="range"] {
   width: 100%;
   height: 6px;
@@ -956,7 +899,6 @@
   .browse-btn { width: 100%; justify-content: center; }
   .position-buttons { flex-direction: column; }
   .position-btn { width: 100%; text-align: center; }
-  .font-mode-buttons { flex-direction: column; }
   .preview-text-overlay { max-width: 95%; padding: 8px 12px; }
   .files-grid { grid-template-columns: 1fr; }
   .file-browser-header { flex-direction: column; }

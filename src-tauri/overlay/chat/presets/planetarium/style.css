@@ -1,0 +1,120 @@
+#chat {
+  --dusk: var(--frame-accent);
+  --sun: var(--frame-accent-2);
+  --starlight: var(--frame-accent-2-on-dark);
+  --night: #11112c;
+  --ridge: #10112b;
+  --edge: clamp(9px, 3.5vw, 22px);
+  display: flex; flex-direction: column;
+  border-radius: 15px; color: #fbfaff;
+  font: 470 var(--font-size)/1.32 Jost, sans-serif;
+  background:
+    radial-gradient(ellipse 75% 55% at 70% 116%, var(--sun), transparent 68%),
+    radial-gradient(ellipse 105% 78% at 67% 119%, var(--dusk) 12%, transparent 85%),
+    linear-gradient(155deg, color-mix(in srgb, var(--dusk) 36%, var(--night)), var(--night) 53%, #222852);
+  box-shadow: inset 0 0 0 1px #d6ccff50;
+}
+#chat::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none; opacity: .7;
+  background:
+    radial-gradient(circle at 8% 24%, #fff8 0 1px, transparent 1.5px),
+    radial-gradient(circle at 31% 85%, #dfdcff96 0 .7px, transparent 1.2px),
+    radial-gradient(circle at 11% 62%, #fff6 0 .6px, transparent 1px),
+    radial-gradient(circle at 59% 34%, #fff5 0 .8px, transparent 1.3px),
+    radial-gradient(circle at 83% 77%, #f7d8ac9c 0 1px, transparent 1.6px),
+    radial-gradient(circle at 69% 12%, #fff8 0 .7px, transparent 1.2px);
+  background-size: 147px 113px;
+}
+.sky {
+  position: relative; display: flex; align-items: center; gap: 12px;
+  min-width: 0; padding: 10px var(--edge);
+}
+.sky strong { z-index: 1; font: 680 clamp(16px, 5.2vw, 24px)/1.25 Montserrat, Jost, sans-serif; }
+.planet {
+  position: relative; display: grid; place-items: center; flex: 0 0 58px; height: 36px;
+  transform: rotate(-20deg); filter: drop-shadow(0 0 9px color-mix(in srgb, var(--sun) 32%, transparent));
+}
+.planet::before {
+  content: ""; width: 35px; height: 35px; border-radius: 50%;
+  background: linear-gradient(165deg, #fff5d5, var(--sun) 44%, #f69790 45% 57%, var(--sun) 58%, var(--dusk) 94%);
+  box-shadow: inset -4px -3px 1px #50245c44;
+}
+.planet::after {
+  content: ""; position: absolute; width: 100%; height: 13px;
+  border: 2px solid #fff3d4; border-bottom-width: 3px; border-radius: 50%;
+  clip-path: polygon(0 0, 23% 0, 23% 50%, 77% 50%, 77% 0, 100% 0, 100% 100%, 0 100%);
+}
+#chat[data-option-sky="moon"] .planet { flex-basis: 38px; transform: none; }
+#chat[data-option-sky="moon"] .planet::before {
+  background: linear-gradient(155deg, #fffae4, var(--sun));
+  mask: radial-gradient(circle at 70% 30%, transparent 0 43%, black 45%);
+}
+#chat[data-option-sky="moon"] .planet::after { display: none; }
+.constellation {
+  flex: 1 1 0; max-width: 105px; height: 36px; margin-inline-start: auto; background: var(--starlight);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 105 36'%3E%3Cpath d='M4 23 25 9 44 14 60 12 95 5 88 23 68 29 60 12' fill='none' stroke='black' stroke-opacity='.55'/%3E%3Ccircle cx='4' cy='23' r='2'/%3E%3Ccircle cx='44' cy='14' r='2'/%3E%3Ccircle cx='60' cy='12' r='2.5'/%3E%3Ccircle cx='88' cy='23' r='2'/%3E%3Ccircle cx='95' cy='5' r='2'/%3E%3Cpath d='M25 1l2 6 6 2-6 2-2 6-2-6-6-2 6-2zM68 23l1.5 4.5L74 29l-4.5 1.5L68 35l-1.5-4.5L62 29l4.5-1.5z'/%3E%3C/svg%3E") right center / contain no-repeat;
+}
+.meteor {
+  position: absolute; right: 3%; top: 0; width: 85px; height: 2px; opacity: 0;
+  background: linear-gradient(90deg, #fff, var(--sun), transparent);
+}
+.meteor::before {
+  content: ""; position: absolute; top: -2px; left: -3px; width: 6px; height: 6px;
+  border-radius: 50%; background: white; box-shadow: 0 0 8px 2px var(--sun);
+}
+
+.signal {
+  position: relative; padding: .23em var(--edge) .23em calc(var(--edge) + 1.12em);
+  text-shadow: 0 1px 3px #090721;
+}
+.signal::before {
+  content: ""; position: absolute; left: var(--edge); top: .56em; width: .68em; height: .68em;
+  background: var(--nick-light);
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+}
+.signal[data-to-host="true"]::before, .signal:not([data-kind="message"])::before {
+  background: var(--starlight); transform: scale(1.3);
+}
+.signal b { font-weight: 720; color: var(--nick-light); margin-inline-end: .12em; }
+.signal time { font-size: .73em; color: #dad8ef; }
+.signal strong { display: block; font-size: .83em; color: var(--starlight); }
+.signal small {
+  display: block; border-inline-start: 2px solid var(--nick-light);
+  padding-inline-start: .45em; margin-bottom: .14em; color: #dedcf8; font-size: .82em;
+}
+.mention { color: #c5dbff; }
+.mention.to-host {
+  background: var(--sun); color: var(--frame-accent-2-ink); padding-inline: .16em;
+  border-radius: .24em; text-shadow: none; text-decoration: none;
+}
+
+.horizon { position: relative; flex: 0 0 clamp(36px, 16vh, 60px); }
+.horizon::before, .horizon::after { content: ""; position: absolute; inset: 0; }
+.horizon::before {
+  background: color-mix(in srgb, var(--dusk) 53%, var(--ridge));
+  clip-path: polygon(0 38%, 6% 14%, 11% 37%, 15% 28%, 25% 63%, 30% 44%, 34% 55%, 41% 12%, 43% 29%, 45% 33%, 49% 62%, 54% 41%, 67% 82%, 85% 72%, 95% 17%, 100% 40%, 100% 100%, 0 100%);
+}
+.horizon::after {
+  background: var(--ridge);
+  clip-path: polygon(0 27%, 8% 60%, 13% 48%, 25% 79%, 32% 67%, 48% 93%, 62% 77%, 69% 58%, 83% 58%, 89% 73%, 100% 49%, 100% 100%, 0 100%);
+}
+.observatory {
+  position: absolute; bottom: 40%; left: 76%; transform: translateX(-50%);
+  height: 59%; aspect-ratio: 1.55; background: var(--ridge);
+  mask: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 40 26'%3E%3Cpath d='M6 16A13 13 0 0 1 19 3Q13 7 13 16ZM15 16Q15 7 21 3A13 13 0 0 1 32 16ZM4 17h30v2H4zM7 19h24v7H7zM24 7l11-6 2 4-11 6zM34 1l2-1 3 6-2 1z'/%3E%3C/svg%3E") center / contain no-repeat;
+}
+.observatory::after {
+  content: ""; position: absolute; left: 26%; bottom: 3%; width: 44%; height: 16%;
+  background: repeating-linear-gradient(90deg, var(--sun) 0 16%, transparent 16% 28%);
+}
+#chat[data-clear-canvas="true"] { background: transparent; box-shadow: none; }
+#chat[data-clear-canvas="true"] .sky { text-shadow: 0 1px 4px var(--night); }
+#chat[data-ornaments="false"] [data-ornament], #chat[data-ornaments="false"]::before { display: none; }
+#chat[data-ornaments="false"] .signal { padding-inline-start: var(--edge); }
+#chat[data-ornaments="false"] .signal::before { display: none; }
+@media (max-width: 300px) { .constellation { display: none; } }
+@media (max-width: 205px), (max-height: 165px) {
+  .planet, .constellation, .horizon { display: none; }
+  .sky { padding-block: 4px; }
+}
+@media (max-height: 96px) { .sky { display: none; } }

@@ -2,15 +2,37 @@
   <div class="cols">
     <div>
       <span class="pill">Windows · Linux · бесплатно · открытый код</span>
-      <h1>Twitch-бот, который живёт <span>у вас на компьютере</span></h1>
-      <p class="lead">Команды в чате, реакции на награды за баллы и события, автоматические шатауты и картинки со звуком прямо в OBS. Ничего не отправляет на чужие серверы, не просит пароль и не требует руководства: интерфейс объясняет себя сам.</p>
+      <h1>Twitch-бот, который живёт <span>у&nbsp;вас на компьютере</span></h1>
+      <p class="lead">SignoreBot отвечает на команды, делает шатауты и выводит чат в&nbsp;OBS. Настройте алерты на фолловы и дайте зрителям крутить рулетку за&nbsp;баллы канала.</p>
       <div class="btns">
         <a class="btn primary" href="#download">{{icon:download}} Скачать</a>
         <a class="btn" href="{{root}}start/">{{icon:book-open}} С чего начать</a>
       </div>
-      <p class="muted" style="margin-top:14px">Без подписок, лимитов и «премиум»-функций. Вход в Twitch хранится в защищённом хранилище вашей системы и никуда не отправляется.</p>
+      <p class="muted">Без подписок и лимитов. Вход через Twitch, пароль боту не нужен.</p>
     </div>
-    <img src="{{root}}img/hero.jpg" alt="Редактор реакции в SignoreBot: картинка с уютной комнатой и подпись в предпросмотре — ровно так алерт выглядит и в OBS">
+    <div class="hero-demo" role="group" aria-label="Примеры реакций SignoreBot на стриме">
+      <input type="radio" name="example" id="demo-command" checked>
+      <label for="demo-command">{{icon:message-dots}} Команда</label>
+      <input type="radio" name="example" id="demo-follow">
+      <label for="demo-follow">{{icon:heart}} Фоллов</label>
+      <input type="radio" name="example" id="demo-roulette">
+      <label for="demo-roulette">{{icon:dice}} Рулетка</label>
+      <div class="demo-stage" aria-live="polite" aria-atomic="true">
+        <img src="{{root}}img/hero.jpg" width="1536" height="1024" fetchpriority="high" alt="Рыжий котёнок в наушниках протягивает лапу боту в шляпе">
+        <div class="demo-chat">
+          <div>{{icon:gem}} <b>Лиса</b> !лапку</div>
+          <div>{{icon:shield-star}} <b>SignoreBot</b> Лиса, держи лапку!</div>
+        </div>
+        <div class="demo-follow">
+          <span>{{icon:heart}} Новый фолловер</span>
+          <b>Лиса, добро пожаловать!</b>
+        </div>
+        <div class="demo-roulette">
+          <span><b>Лиса</b> запускает рулетку за 1&nbsp;000 баллов</span>
+          <img src="{{root}}img/hero-roulette.webp" width="740" height="350" loading="lazy" alt="На рулетке в OBS выпало задание «Покажи котика»">
+        </div>
+      </div>
+    </div>
   </div>
 </div></section>
 
